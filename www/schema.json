@@ -535,6 +535,56 @@
         }
       }
     },
+    "onvif": {
+      "description": "Identification reported by the ONVIF server",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Device name shown in ONVIF clients",
+          "type": "string",
+          "default": "go2rtc",
+          "examples": ["HIKVISION iDS-2CD7A26G0/P-IZHS"]
+        },
+        "location": {
+          "description": "Device location. An empty string omits the location.",
+          "type": "string",
+          "default": "github",
+          "examples": [""]
+        },
+        "manufacturer": {
+          "type": "string",
+          "examples": ["HIKVISION"]
+        },
+        "model": {
+          "type": "string",
+          "default": "go2rtc",
+          "examples": ["iDS-2CD7A26G0/P-IZHS"]
+        },
+        "hardware_id": {
+          "description": "Hardware field in ONVIF Device Manager",
+          "type": "string",
+          "default": "1.00",
+          "examples": ["88"]
+        },
+        "firmware_version": {
+          "description": "Firmware field in ONVIF Device Manager. Defaults to the go2rtc version.",
+          "type": "string",
+          "examples": ["V5.8.60"]
+        },
+        "serial_number": {
+          "description": "Device ID field in ONVIF Device Manager. Defaults to the request host and port.",
+          "type": "string",
+          "examples": ["iDS-2CD7A26G0/P-IZHS20221105AAWRK82816632"]
+        },
+        "onvif_version": {
+          "description": "Advertised ONVIF version as a quoted major.minor value",
+          "type": "string",
+          "pattern": "^(?:[1-9]|1[0-5])\\.[0-9]{1,2}$|^(?:1[6-9]|[2-9][0-9]|[1-9][0-9]{2,})\\.(?:0[1-9]|1[0-2])$",
+          "examples": ["20.06"]
+        }
+      }
+    },
     "rtsp": {
       "type": "object",
       "properties": {

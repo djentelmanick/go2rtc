@@ -56,14 +56,31 @@ func GetRequestAction(b []byte) string {
 }
 
 func GetCapabilitiesResponse(host string) []byte {
+	return (DeviceIdentification{}).CapabilitiesResponse("http://" + host)
+}
+
+func (d DeviceIdentification) CapabilitiesResponse(baseURL string) []byte {
+	baseURL = escapeXML(baseURL)
 	e := NewEnvelope()
 	e.Appendf(`<tds:GetCapabilitiesResponse>
 	<tds:Capabilities>
 		<tt:Device>
-			<tt:XAddr>http://%s/onvif/device_service</tt:XAddr>
+			<tt:XAddr>%s/onvif/device_service</tt:XAddr>`, baseURL)
+	if v := d.ONVIFVersion; v.Major != 0 {
+		e.Appendf(`<tt:System>
+				<tt:DiscoveryResolve>false</tt:DiscoveryResolve>
+				<tt:DiscoveryBye>false</tt:DiscoveryBye>
+				<tt:RemoteDiscovery>false</tt:RemoteDiscovery>
+				<tt:SystemBackup>false</tt:SystemBackup>
+				<tt:SystemLogging>false</tt:SystemLogging>
+				<tt:FirmwareUpgrade>false</tt:FirmwareUpgrade>
+				<tt:SupportedVersions><tt:Major>%d</tt:Major><tt:Minor>%d</tt:Minor></tt:SupportedVersions>
+			</tt:System>`, v.Major, v.Minor)
+	}
+	e.Appendf(`
 		</tt:Device>
 		<tt:Media>
-			<tt:XAddr>http://%s/onvif/media_service</tt:XAddr>
+			<tt:XAddr>%s/onvif/media_service</tt:XAddr>
 			<tt:StreamingCapabilities>
 				<tt:RTPMulticast>false</tt:RTPMulticast>
 				<tt:RTP_TCP>false</tt:RTP_TCP>
@@ -71,24 +88,29 @@ func GetCapabilitiesResponse(host string) []byte {
 			</tt:StreamingCapabilities>
 		</tt:Media>
 	</tds:Capabilities>
-</tds:GetCapabilitiesResponse>`, host, host)
+</tds:GetCapabilitiesResponse>`, baseURL)
 	return e.Bytes()
 }
 
 func GetServicesResponse(host string) []byte {
+	return ServicesResponse("http://" + host)
+}
+
+func ServicesResponse(baseURL string) []byte {
+	baseURL = escapeXML(baseURL)
 	e := NewEnvelope()
 	e.Appendf(`<tds:GetServicesResponse>
 	<tds:Service>
 		<tds:Namespace>http://www.onvif.org/ver10/device/wsdl</tds:Namespace>
-		<tds:XAddr>http://%s/onvif/device_service</tds:XAddr>
+		<tds:XAddr>%s/onvif/device_service</tds:XAddr>
 		<tds:Version><tt:Major>2</tt:Major><tt:Minor>5</tt:Minor></tds:Version>
 	</tds:Service>
 	<tds:Service>
 		<tds:Namespace>http://www.onvif.org/ver10/media/wsdl</tds:Namespace>
-		<tds:XAddr>http://%s/onvif/media_service</tds:XAddr>
+		<tds:XAddr>%s/onvif/media_service</tds:XAddr>
 		<tds:Version><tt:Major>2</tt:Major><tt:Minor>5</tt:Minor></tds:Version>
 	</tds:Service>
-</tds:GetServicesResponse>`, host, host)
+</tds:GetServicesResponse>`, baseURL, baseURL)
 	return e.Bytes()
 }
 
@@ -122,15 +144,9 @@ func GetSystemDateAndTimeResponse() []byte {
 }
 
 func GetDeviceInformationResponse(manuf, model, firmware, serial string) []byte {
-	e := NewEnvelope()
-	e.Appendf(`<tds:GetDeviceInformationResponse>
-	<tds:Manufacturer>%s</tds:Manufacturer>
-	<tds:Model>%s</tds:Model>
-	<tds:FirmwareVersion>%s</tds:FirmwareVersion>
-	<tds:SerialNumber>%s</tds:SerialNumber>
-	<tds:HardwareId>1.00</tds:HardwareId>
-</tds:GetDeviceInformationResponse>`, manuf, model, firmware, serial)
-	return e.Bytes()
+	d := DefaultDeviceIdentification(firmware)
+	d.Manufacturer, d.Model = manuf, model
+	return d.DeviceInformationResponse(serial)
 }
 
 func GetProfilesResponse(names []string) []byte {
@@ -244,6 +260,9 @@ func GetSnapshotUriResponse(uri string) []byte {
 }
 
 func StaticResponse(operation string) []byte {
+	if operation == DeviceGetScopes {
+		return DefaultDeviceIdentification("").ScopesResponse()
+	}
 	switch operation {
 	case DeviceGetSystemDateAndTime:
 		return GetSystemDateAndTimeResponse()
@@ -291,12 +310,6 @@ var responses = map[string]string{
 
 	DeviceGetNetworkInterfaces: `<tds:GetNetworkInterfacesResponse />`,
 	DeviceGetNetworkProtocols:  `<tds:GetNetworkProtocolsResponse />`,
-	DeviceGetScopes: `<tds:GetScopesResponse>
-	<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/name/go2rtc</tt:ScopeItem></tds:Scopes>
-	<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/location/github</tt:ScopeItem></tds:Scopes>
-	<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/Profile/Streaming</tt:ScopeItem></tds:Scopes>
-	<tds:Scopes><tt:ScopeDef>Fixed</tt:ScopeDef><tt:ScopeItem>onvif://www.onvif.org/type/Network_Video_Transmitter</tt:ScopeItem></tds:Scopes>
-</tds:GetScopesResponse>`,
 
 	MediaGetAudioEncoderConfigurations: `<trt:GetAudioEncoderConfigurationsResponse />`,
 	MediaGetAudioSources:               `<trt:GetAudioSourcesResponse />`,

@@ -25,6 +25,30 @@ The ONVIF module does not support Basic authentication. Therefore `/onvif/*` wil
 
 ONVIF clients receive a video stream from the RTSP module and snapshots from the API module. And they will use the same username and password that you provided to connect to ONVIF.
 
+### Device identification
+
+Set these optional fields in `go2rtc.yaml` to customize identification for the ONVIF device exposed by this go2rtc instance.
+
+```yaml
+onvif:
+  name: HIKVISION iDS-2CD7A26G0/P-IZHS
+  location: ""
+  manufacturer: HIKVISION
+  model: iDS-2CD7A26G0/P-IZHS
+  hardware_id: "88"
+  firmware_version: V5.8.60
+  serial_number: "iDS-2CD7A26G0/P-IZHS20221105AAWRK82816632"
+  onvif_version: "20.06"
+```
+
+In **WebUI > config**, edit the YAML in the text editor and apply it with **Save & Restart**. The web interface accepts up to 16 MiB of YAML.
+
+ONVIF Device Manager shows `hardware_id` as **Hardware**, `firmware_version` as **Firmware**, and `serial_number` as **Device ID**.
+
+The default name and model are `go2rtc`, the default location is `github`, and the default hardware ID is `1.00`. Use an empty `location` to omit the location. The firmware defaults to the go2rtc version, and the serial number defaults to the request host and port. The ONVIF version is advertised in device capabilities when configured.
+
+The ONVIF service URI uses the request host, port and scheme. The IP and MAC address come from the local network interface that received the connection, when available. With a reverse proxy or Docker bridge, the reported interface belongs to go2rtc's own network environment.
+
 ## Tested clients
 
 Go2rtc works as ONVIF server:

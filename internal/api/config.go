@@ -1,13 +1,20 @@
 package api
 
 import (
+	"bytes"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 
 	"github.com/AlexxIT/go2rtc/internal/app"
+	"github.com/AlexxIT/go2rtc/pkg/onvif"
 	"go.yaml.in/yaml/v3"
 )
+
+const maxConfigSize = 16 << 20
+
+var configOriginProtection = http.NewCrossOriginProtection()
 
 func configHandler(w http.ResponseWriter, r *http.Request) {
 	if app.ConfigPath == "" {
@@ -26,25 +33,31 @@ func configHandler(w http.ResponseWriter, r *http.Request) {
 		Response(w, data, "application/yaml")
 
 	case "POST", "PATCH":
-		data, err := io.ReadAll(r.Body)
+		if err := configOriginProtection.Check(r); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxConfigSize))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+			status := http.StatusBadRequest
+			var limitErr *http.MaxBytesError
+			if errors.As(err, &limitErr) {
+				status = http.StatusRequestEntityTooLarge
+			}
+			http.Error(w, err.Error(), status)
 			return
 		}
 
 		if r.Method == "PATCH" {
-			// no need to validate after merge
 			data, err = mergeYAML(app.ConfigPath, data)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-		} else {
-			// validate config
-			if err = yaml.Unmarshal(data, map[string]any{}); err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
+		}
+		if err = validateConfig(data); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
 		}
 
 		if err = os.WriteFile(app.ConfigPath, data, 0644); err != nil {
@@ -52,6 +65,40 @@ func configHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+func configDocument(data []byte) (yaml.Node, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := decoder.Decode(&doc); err != nil {
+		if errors.Is(err, io.EOF) {
+			return doc, nil
+		}
+		return doc, err
+	}
+	var next yaml.Node
+	if err := decoder.Decode(&next); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("expected a single YAML document")
+		}
+		return doc, err
+	}
+	return doc, nil
+}
+
+func validateConfig(data []byte) error {
+	doc, err := configDocument(data)
+	if err != nil {
+		return err
+	}
+	var raw map[string]any
+	if err = doc.Decode(&raw); err != nil {
+		return err
+	}
+	var cfg struct {
+		ONVIF onvif.DeviceIdentification `yaml:"onvif"`
+	}
+	return doc.Decode(&cfg)
 }
 
 func mergeYAML(file1 string, yaml2 []byte) ([]byte, error) {
@@ -69,7 +116,11 @@ func mergeYAML(file1 string, yaml2 []byte) ([]byte, error) {
 
 	// Unmarshal the second YAML document into a map
 	var config2 map[string]any
-	if err = yaml.Unmarshal(yaml2, &config2); err != nil {
+	doc, err := configDocument(yaml2)
+	if err != nil {
+		return nil, err
+	}
+	if err = doc.Decode(&config2); err != nil {
 		return nil, err
 	}
 
@@ -81,21 +132,16 @@ func mergeYAML(file1 string, yaml2 []byte) ([]byte, error) {
 }
 
 func merge(dst, src map[string]any) map[string]any {
+	if dst == nil {
+		return src
+	}
 	for k, v := range src {
-		if vv, ok := dst[k]; ok {
-			switch vv := vv.(type) {
-			case map[string]any:
-				v := v.(map[string]any)
-				dst[k] = merge(vv, v)
-			case []any:
-				v := v.([]any)
-				dst[k] = v
-			default:
-				dst[k] = v
-			}
-		} else {
-			dst[k] = v
+		oldMap, oldOK := dst[k].(map[string]any)
+		newMap, newOK := v.(map[string]any)
+		if oldOK && newOK {
+			v = merge(oldMap, newMap)
 		}
+		dst[k] = v
 	}
 	return dst
 }

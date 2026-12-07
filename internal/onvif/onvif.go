@@ -31,26 +31,33 @@ func Init() {
 			Username string `yaml:"username"`
 			Password string `yaml:"password"`
 		} `yaml:"rtsp"`
+		ONVIF onvif.DeviceIdentification `yaml:"onvif"`
 	}
+	cfg.ONVIF = onvif.DefaultDeviceIdentification(app.Version)
 	app.LoadConfig(&cfg)
 
+	service := deviceService{identification: cfg.ONVIF}
 	if cfg.RTSP.Username != "" {
-		auth = onvif.NewAuth(cfg.RTSP.Username, cfg.RTSP.Password)
+		service.auth = onvif.NewAuth(cfg.RTSP.Username, cfg.RTSP.Password)
 	} else if cfg.API.Username != "" {
-		auth = onvif.NewAuth(cfg.API.Username, cfg.API.Password)
+		service.auth = onvif.NewAuth(cfg.API.Username, cfg.API.Password)
 	}
 
 	streams.HandleFunc("onvif", streamOnvif)
 
 	// ONVIF server on all suburls
-	api.HandleFuncNoAuth("/onvif/", onvifDeviceService)
+	api.HandleFuncNoAuth("/onvif/", service.serveHTTP)
 
 	// ONVIF client autodiscovery
 	api.HandleFunc("api/onvif", apiOnvif)
 }
 
 var log zerolog.Logger
-var auth *onvif.Auth
+
+type deviceService struct {
+	auth           *onvif.Auth
+	identification onvif.DeviceIdentification
+}
 
 func streamOnvif(rawURL string) (core.Producer, error) {
 	client, err := onvif.NewClient(rawURL)
@@ -77,7 +84,7 @@ func streamOnvif(rawURL string) (core.Producer, error) {
 	return streams.GetProducer(uri)
 }
 
-func onvifDeviceService(w http.ResponseWriter, r *http.Request) {
+func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -92,7 +99,7 @@ func onvifDeviceService(w http.ResponseWriter, r *http.Request) {
 
 	log.Trace().Msgf("[onvif] server request %s %s:\n%s", r.Method, r.RequestURI, b)
 
-	if auth != nil {
+	if s.auth != nil {
 		switch operation {
 		case onvif.DeviceGetSystemDateAndTime:
 		case onvif.DeviceGetServices:
@@ -100,7 +107,7 @@ func onvifDeviceService(w http.ResponseWriter, r *http.Request) {
 		case onvif.ServiceGetServiceCapabilities:
 		case onvif.DeviceGetHostname:
 		default:
-			if !auth.Validate(b) {
+			if !s.auth.Validate(b) {
 				log.Debug().Str("addr", r.RemoteAddr).Msg("[onvif] auth failed")
 				w.WriteHeader(http.StatusUnauthorized)
 				w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
@@ -112,7 +119,6 @@ func onvifDeviceService(w http.ResponseWriter, r *http.Request) {
 
 	switch operation {
 	case onvif.ServiceGetServiceCapabilities, // important for Hass
-		onvif.DeviceGetNetworkInterfaces, // important for Hass
 		onvif.DeviceGetSystemDateAndTime, // important for Hass
 		onvif.DeviceSetSystemDateAndTime, // return just OK
 		onvif.DeviceGetDiscoveryMode,
@@ -121,7 +127,6 @@ func onvifDeviceService(w http.ResponseWriter, r *http.Request) {
 		onvif.DeviceGetNetworkDefaultGateway,
 		onvif.DeviceGetNetworkProtocols,
 		onvif.DeviceGetNTP,
-		onvif.DeviceGetScopes,
 		onvif.MediaGetVideoEncoderConfiguration,
 		onvif.MediaGetVideoEncoderConfigurations,
 		onvif.MediaGetAudioEncoderConfigurations,
@@ -132,14 +137,20 @@ func onvifDeviceService(w http.ResponseWriter, r *http.Request) {
 
 	case onvif.DeviceGetCapabilities:
 		// important for Hass: Media section
-		b = onvif.GetCapabilitiesResponse(r.Host)
+		b = s.identification.CapabilitiesResponse(serviceBaseURL(r))
 
 	case onvif.DeviceGetServices:
-		b = onvif.GetServicesResponse(r.Host)
+		b = onvif.ServicesResponse(serviceBaseURL(r))
 
 	case onvif.DeviceGetDeviceInformation:
 		// important for Hass: SerialNumber (unique server ID)
-		b = onvif.GetDeviceInformationResponse("", "go2rtc", app.Version, r.Host)
+		b = s.identification.DeviceInformationResponse(r.Host)
+
+	case onvif.DeviceGetScopes:
+		b = s.identification.ScopesResponse()
+
+	case onvif.DeviceGetNetworkInterfaces:
+		b = networkInterfacesResponse(r)
 
 	case onvif.DeviceSystemReboot:
 		b = onvif.StaticResponse(operation)
@@ -197,6 +208,34 @@ func onvifDeviceService(w http.ResponseWriter, r *http.Request) {
 	if _, err = w.Write(b); err != nil {
 		log.Error().Err(err).Caller().Send()
 	}
+}
+
+func serviceBaseURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+func networkInterfacesResponse(r *http.Request) []byte {
+	// Локальный адрес сокета указывает на интерфейс даже при обращении по DNS-имени.
+	local, _ := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	if local != nil {
+		interfaces, _ := net.Interfaces()
+		for _, iface := range interfaces {
+			if local.Zone != "" && local.Zone != iface.Name && local.Zone != strconv.Itoa(iface.Index) {
+				continue
+			}
+			addrs, _ := iface.Addrs()
+			for _, addr := range addrs {
+				if ipNet, ok := addr.(*net.IPNet); ok && ipNet.IP.Equal(local.IP) {
+					return onvif.GetNetworkInterfacesResponse(iface, ipNet)
+				}
+			}
+		}
+	}
+	return onvif.StaticResponse(onvif.DeviceGetNetworkInterfaces)
 }
 
 func apiOnvif(w http.ResponseWriter, r *http.Request) {

@@ -28,8 +28,10 @@
 </main>
 <div id="config"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.3.2/dist/js-yaml.min.js"
+        integrity="sha384-uwLg6oO8ZhFG2SuQfgmkMtosjtrFYlkPspa/cXS+b3D8GLRTHMDl/mTwqImdlKQO"
+        crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.55.1/min/vs/loader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
 <script>
     /* global require, monaco */
     const monacoRoot = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.55.1/min';
@@ -288,7 +290,10 @@
 
         const toYamlScalar = (v) => {
             if (v === '') return '\'\'';
-            if (typeof v === 'string') return v;
+            if (typeof v === 'string') {
+                const parsed = parseYamlValue(v);
+                return parsed.ok && parsed.value === v ? v : JSON.stringify(v);
+            }
             if (typeof v === 'number') return String(v);
             if (typeof v === 'boolean') return v ? 'true' : 'false';
             return JSON.stringify(v);
