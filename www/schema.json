@@ -536,7 +536,7 @@
       }
     },
     "onvif": {
-      "description": "Identification reported by the ONVIF server",
+      "description": "Default identification and named devices served by ONVIF",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -582,6 +582,53 @@
           "type": "string",
           "pattern": "^(?:[1-9]|1[0-5])\\.[0-9]{1,2}$|^(?:1[6-9]|[2-9][0-9]|[1-9][0-9]{2,})\\.(?:0[1-9]|1[0-2])$",
           "examples": ["20.06"]
+        },
+        "routes": {
+          "description": "Named ONVIF devices at /onvif/device_service/<name> and /onvif_device/<name>",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["profiles"],
+            "properties": {
+              "profiles": {
+                "description": "Names of go2rtc streams exposed as profiles, in the order listed",
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "examples": [["entrance_main", "entrance_sub"]]
+              },
+              "use_global_identification": {
+                "description": "Inherit fields other than name and serial_number from the global onvif section. Use false to start from the built-in go2rtc defaults.",
+                "type": "boolean",
+                "default": true,
+                "examples": [false]
+              },
+              "name": {
+                "description": "Device name shown in ONVIF clients. Defaults to the route name. An empty string omits the name.",
+                "type": "string",
+                "examples": ["Entrance"]
+              },
+              "location": {"$ref": "#/properties/onvif/properties/location"},
+              "manufacturer": {"$ref": "#/properties/onvif/properties/manufacturer"},
+              "model": {"$ref": "#/properties/onvif/properties/model"},
+              "hardware_id": {"$ref": "#/properties/onvif/properties/hardware_id"},
+              "firmware_version": {"$ref": "#/properties/onvif/properties/firmware_version"},
+              "serial_number": {
+                "description": "Device ID for this route. Defaults to the request host and port followed by /onvif_device/<name>.",
+                "type": "string",
+                "examples": ["iDS-2CD7A26G0/P-IZHS20221105AAWRK82816632"]
+              },
+              "onvif_version": {"$ref": "#/properties/onvif/properties/onvif_version"}
+            }
+          }
         }
       }
     },

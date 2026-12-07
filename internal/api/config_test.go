@@ -30,6 +30,14 @@ func TestConfigRejectsInvalidONVIFWithoutWriting(t *testing.T) {
 				`onvif: {manufacturer: "Camera\x01"}`,
 				`onvif: {manufacturer: !!binary /w==}`,
 				"onvif: {name: Valid}\n---\nonvif: {name: Other}\n",
+				"onvif: {routes: [front]}",
+				"onvif: {routes: {front/side: {profiles: [entrance]}}}",
+				"onvif: {routes: {front: {profiles: []}}}",
+				"onvif: {routes: {front: {profiles: [entrance, entrance]}}}",
+				"onvif: {routes: {front: {profiles: [42]}}}",
+				"onvif: {routes: {front: {profiles: [entrance], onvif_version: '20.13'}}}",
+				"onvif: {routes: {front: {profiles: [entrance], use_global_identification: 'false'}}}",
+				"onvif: {routes: {front: {profiles: [entrance], use_global_identification: null}}}",
 			} {
 				r := httptest.NewRequest(method, "/api/config", strings.NewReader(body))
 				w := httptest.NewRecorder()

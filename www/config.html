@@ -304,12 +304,16 @@
                 if (!schema || typeof schema !== 'object') return schema;
                 if (typeof schema.$ref === 'string') {
                     const ref = schema.$ref;
-                    if (ref.startsWith('#/definitions/')) {
+                    if (ref.startsWith('#/')) {
                         if (seen.has(ref)) return schema;
                         seen.add(ref);
-                        const name = ref.slice('#/definitions/'.length);
-                        const def = schemaRoot.definitions && schemaRoot.definitions[name];
-                        if (!def) return schema;
+                        let def = schemaRoot;
+                        for (const part of ref.slice(2).split('/')) {
+                            const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
+                            if (!def || !Object.hasOwn(def, key)) return schema;
+                            def = def[key];
+                        }
+                        if (!def || typeof def !== 'object') return schema;
                         const resolved = resolveRef(def, seen);
                         const rest = Object.assign({}, schema);
                         delete rest.$ref;

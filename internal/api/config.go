@@ -96,7 +96,7 @@ func validateConfig(data []byte) error {
 		return err
 	}
 	var cfg struct {
-		ONVIF onvif.DeviceIdentification `yaml:"onvif"`
+		ONVIF onvif.ServerConfig `yaml:"onvif"`
 	}
 	return doc.Decode(&cfg)
 }

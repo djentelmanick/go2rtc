@@ -79,10 +79,10 @@ func escapeXML(s string) string {
 	return b.String()
 }
 
-func (d DeviceIdentification) DeviceInformationResponse(host string) []byte {
+func (d DeviceIdentification) DeviceInformationResponse(fallbackSerial string) []byte {
 	serial := d.SerialNumber
 	if serial == "" {
-		serial = host
+		serial = fallbackSerial
 	}
 	e := NewEnvelope()
 	e.Appendf(`<tds:GetDeviceInformationResponse>

@@ -156,27 +156,25 @@ var Handler http.Handler
 // HandleFunc handle pattern with relative path:
 // - "api/streams" => "{basepath}/api/streams"
 // - "/streams"    => "/streams"
-func HandleFunc(pattern string, handler http.HandlerFunc) {
+func HandleFunc(pattern string, handler http.HandlerFunc) bool {
 	if len(pattern) == 0 || pattern[0] != '/' {
 		pattern = basePath + "/" + pattern
 	}
 	if allowPaths != nil && !slices.Contains(allowPaths, pattern) {
 		log.Trace().Str("path", pattern).Msg("[api] ignore path not in allow_paths")
-		return
+		return false
 	}
 	log.Trace().Str("path", pattern).Msg("[api] register path")
 	http.HandleFunc(pattern, handler)
+	return true
 }
 
 func HandleFuncNoAuth(pattern string, handler http.HandlerFunc) {
-	// TODO: rewrite to Go 1.22+
-	// mux := http.NewServeMux()
-	// mux.HandleFunc("GET /onvif/", ...)
-	// private := http.NewServeMux()
-	// mux.HandleFunc("GET /api", ...)
-	// mux.Handle("/api/", middlewareAuth(private))
-	noauthPrefixes = append(noauthPrefixes, pattern)
-	HandleFunc(pattern, handler)
+	noAuthMu.Lock()
+	defer noAuthMu.Unlock()
+	if HandleFunc(pattern, handler) {
+		noAuthPaths = append(noAuthPaths, pattern)
+	}
 }
 
 // ResponseJSON important always add Content-Type
@@ -210,6 +208,11 @@ const StreamNotFound = "stream not found"
 
 var allowPaths []string
 var basePath string
+
+func BasePath() string {
+	return basePath
+}
+
 var log zerolog.Logger
 
 func middlewareLog(next http.Handler) http.Handler {
@@ -223,7 +226,23 @@ func isLoopback(remoteAddr string) bool {
 	return strings.HasPrefix(remoteAddr, "127.") || strings.HasPrefix(remoteAddr, "[::1]") || remoteAddr == "@"
 }
 
-var noauthPrefixes []string
+var (
+	noAuthMu    sync.RWMutex
+	noAuthPaths []string
+)
+
+func skipBasicAuth(r *http.Request) bool {
+	path := r.URL.EscapedPath()
+	noAuthMu.RLock()
+	defer noAuthMu.RUnlock()
+	for _, pattern := range noAuthPaths {
+		if path == pattern || strings.HasSuffix(pattern, "/") && strings.HasPrefix(path, pattern) {
+			_, matched := http.DefaultServeMux.Handler(r)
+			return slices.Contains(noAuthPaths, matched)
+		}
+	}
+	return false
+}
 
 func middlewareAuth(username, password string, localAuth bool, next http.Handler) http.Handler {
 	// We use ConstantTimeCompare and Sum256 to prevent an attacker from guessing the password length.
@@ -232,14 +251,7 @@ func middlewareAuth(username, password string, localAuth bool, next http.Handler
 	wantAuthHash := sha256.Sum256([]byte("Basic " + credentials))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, prefix := range noauthPrefixes {
-			if strings.HasPrefix(r.URL.Path, prefix) {
-				next.ServeHTTP(w, r)
-				return
-			}
-		}
-
-		if localAuth || !isLoopback(r.RemoteAddr) {
+		if (localAuth || !isLoopback(r.RemoteAddr)) && !skipBasicAuth(r) {
 			gotAuthHash := sha256.Sum256([]byte(r.Header.Get("Authorization")))
 			if subtle.ConstantTimeCompare(gotAuthHash[:], wantAuthHash[:]) != 1 {
 				w.Header().Set("Www-Authenticate", `Basic realm="go2rtc"`)

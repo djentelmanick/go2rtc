@@ -1,11 +1,14 @@
 package onvif
 
 import (
+	"encoding/xml"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +22,8 @@ import (
 	"github.com/rs/zerolog"
 )
 
+const devicePath = "/onvif_device"
+
 func Init() {
 	log = app.GetLogger("onvif")
 
@@ -31,22 +36,25 @@ func Init() {
 			Username string `yaml:"username"`
 			Password string `yaml:"password"`
 		} `yaml:"rtsp"`
-		ONVIF onvif.DeviceIdentification `yaml:"onvif"`
+		ONVIF onvif.ServerConfig `yaml:"onvif"`
 	}
-	cfg.ONVIF = onvif.DefaultDeviceIdentification(app.Version)
+	defaults := onvif.DefaultDeviceIdentification(app.Version)
+	cfg.ONVIF.Identification = defaults
 	app.LoadConfig(&cfg)
 
-	service := deviceService{identification: cfg.ONVIF}
+	var auth *onvif.Auth
 	if cfg.RTSP.Username != "" {
-		service.auth = onvif.NewAuth(cfg.RTSP.Username, cfg.RTSP.Password)
+		auth = onvif.NewAuth(cfg.RTSP.Username, cfg.RTSP.Password)
 	} else if cfg.API.Username != "" {
-		service.auth = onvif.NewAuth(cfg.API.Username, cfg.API.Password)
+		auth = onvif.NewAuth(cfg.API.Username, cfg.API.Password)
 	}
 
 	streams.HandleFunc("onvif", streamOnvif)
 
-	// ONVIF server on all suburls
-	api.HandleFuncNoAuth("/onvif/", service.serveHTTP)
+	router := newDeviceRouter(cfg.ONVIF, defaults, auth)
+	api.HandleFuncNoAuth("/onvif/", router.serveHTTP)
+	api.HandleFuncNoAuth(devicePath, router.serveHTTP)
+	api.HandleFuncNoAuth(devicePath+"/", router.serveHTTP)
 
 	// ONVIF client autodiscovery
 	api.HandleFunc("api/onvif", apiOnvif)
@@ -57,6 +65,74 @@ var log zerolog.Logger
 type deviceService struct {
 	auth           *onvif.Auth
 	identification onvif.DeviceIdentification
+	routeName      string
+	profiles       []string
+}
+
+type deviceRouter struct {
+	defaultService deviceService
+	routes         map[string]deviceService
+}
+
+func newDeviceRouter(cfg onvif.ServerConfig, defaults onvif.DeviceIdentification, auth *onvif.Auth) deviceRouter {
+	router := deviceRouter{
+		defaultService: deviceService{auth: auth, identification: cfg.Identification},
+		routes:         make(map[string]deviceService, len(cfg.Routes)),
+	}
+	for name, route := range cfg.Routes {
+		identification, err := route.Identification(name, defaults, cfg.Identification)
+		if err != nil {
+			log.Warn().Err(err).Str("route", name).Msg("[onvif] invalid identification")
+			continue
+		}
+		for _, profile := range route.Profiles {
+			if streams.Get(profile) == nil {
+				log.Warn().Str("route", name).Str("profile", profile).Msg("[onvif] stream not found")
+			}
+		}
+		router.routes[name] = deviceService{
+			auth: auth, identification: identification,
+			routeName: name, profiles: route.Profiles,
+		}
+	}
+	return router
+}
+
+func (d deviceRouter) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.EscapedPath()
+	for _, prefix := range []string{devicePath, onvif.PathDevice, onvif.PathMedia} {
+		name, ok := strings.CutPrefix(r.URL.Path, prefix+"/")
+		if !ok {
+			continue
+		}
+		if name == "" && prefix != devicePath && path == prefix+"/" {
+			break
+		}
+		if service, exists := d.routes[name]; exists && path == prefix+"/"+name {
+			service.serveHTTP(w, r)
+		} else {
+			http.NotFound(w, r)
+		}
+		return
+	}
+	if path == devicePath || strings.HasPrefix(path, "/onvif/") {
+		d.defaultService.serveHTTP(w, r)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func (s deviceService) profileNames() []string {
+	if s.profiles == nil {
+		return streams.GetAllNames()
+	}
+	names := make([]string, 0, len(s.profiles))
+	for _, profile := range s.profiles {
+		if streams.Get(profile) != nil {
+			names = append(names, profile)
+		}
+	}
+	return names
 }
 
 func streamOnvif(rawURL string) (core.Producer, error) {
@@ -85,8 +161,14 @@ func streamOnvif(rawURL string) (core.Producer, error) {
 }
 
 func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	b, err := io.ReadAll(r.Body)
+	const maxSOAPRequest = 1 << 20
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSOAPRequest))
 	if err != nil {
+		var limitErr *http.MaxBytesError
+		if errors.As(err, &limitErr) {
+			http.Error(w, "SOAP request too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -109,8 +191,8 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			if !s.auth.Validate(b) {
 				log.Debug().Str("addr", r.RemoteAddr).Msg("[onvif] auth failed")
-				w.WriteHeader(http.StatusUnauthorized)
 				w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
+				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write(onvif.NotAuthorizedResponse())
 				return
 			}
@@ -137,14 +219,21 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case onvif.DeviceGetCapabilities:
 		// important for Hass: Media section
-		b = s.identification.CapabilitiesResponse(serviceBaseURL(r))
+		deviceURL, mediaURL := s.serviceURLs(r)
+		b = s.identification.CapabilitiesResponseAt(deviceURL, mediaURL)
 
 	case onvif.DeviceGetServices:
-		b = onvif.ServicesResponse(serviceBaseURL(r))
+		deviceURL, mediaURL := s.serviceURLs(r)
+		b = onvif.ServicesResponseAt(deviceURL, mediaURL)
 
 	case onvif.DeviceGetDeviceInformation:
 		// important for Hass: SerialNumber (unique server ID)
-		b = s.identification.DeviceInformationResponse(r.Host)
+		serial := r.Host
+		if s.routeName != "" {
+			// Оба пути дают один ID при обращении к одному адресу шлюза.
+			serial += devicePath + "/" + s.routeName
+		}
+		b = s.identification.DeviceInformationResponse(serial)
 
 	case onvif.DeviceGetScopes:
 		b = s.identification.ScopesResponse()
@@ -153,6 +242,10 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		b = networkInterfacesResponse(r)
 
 	case onvif.DeviceSystemReboot:
+		if s.profiles != nil {
+			http.Error(w, "unsupported operation", http.StatusBadRequest)
+			return
+		}
 		b = onvif.StaticResponse(operation)
 
 		time.AfterFunc(time.Second, func() {
@@ -160,23 +253,21 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case onvif.MediaGetVideoSources:
-		b = onvif.GetVideoSourcesResponse(streams.GetAllNames())
+		b = onvif.GetVideoSourcesResponse(s.profileNames())
 
 	case onvif.MediaGetProfiles:
 		// important for Hass: H264 codec, width, height
-		b = onvif.GetProfilesResponse(streams.GetAllNames())
+		b = onvif.GetProfilesResponse(s.profileNames())
 
 	case onvif.MediaGetProfile:
-		token := onvif.FindTagValue(b, "ProfileToken")
-		b = onvif.GetProfileResponse(token)
+		b = s.profileResponse(w, b, "ProfileToken", onvif.GetProfileResponse)
 
 	case onvif.MediaGetVideoSourceConfigurations:
 		// important for Happytime Onvif Client
-		b = onvif.GetVideoSourceConfigurationsResponse(streams.GetAllNames())
+		b = onvif.GetVideoSourceConfigurationsResponse(s.profileNames())
 
 	case onvif.MediaGetVideoSourceConfiguration:
-		token := onvif.FindTagValue(b, "ConfigurationToken")
-		b = onvif.GetVideoSourceConfigurationResponse(token)
+		b = s.profileResponse(w, b, "ConfigurationToken", onvif.GetVideoSourceConfigurationResponse)
 
 	case onvif.MediaGetStreamUri:
 		host, _, err := net.SplitHostPort(r.Host)
@@ -184,16 +275,17 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			host = r.Host // in case of Host without port
 		}
 
-		// The profile token is the stream name, escape it so names with
-		// characters like % or / are looked up correctly
-		token := onvif.FindTagValue(b, "ProfileToken")
-		uri := "rtsp://" + host + ":" + rtsp.Port + "/" + url.PathEscape(token)
-		b = onvif.GetStreamUriResponse(uri)
+		b = s.profileResponse(w, b, "ProfileToken", func(token string) []byte {
+			// Экранирование сохраняет символы % и / в имени потока.
+			uri := "rtsp://" + net.JoinHostPort(strings.Trim(host, "[]"), rtsp.Port) + "/" + url.PathEscape(token)
+			return onvif.GetStreamUriResponse(uri)
+		})
 
 	case onvif.MediaGetSnapshotUri:
-		token := onvif.FindTagValue(b, "ProfileToken")
-		uri := "http://" + r.Host + "/api/frame.jpeg?src=" + url.QueryEscape(token)
-		b = onvif.GetSnapshotUriResponse(uri)
+		b = s.profileResponse(w, b, "ProfileToken", func(token string) []byte {
+			uri := serviceBaseURL(r) + api.BasePath() + "/api/frame.jpeg?src=" + url.QueryEscape(token)
+			return onvif.GetSnapshotUriResponse(uri)
+		})
 
 	default:
 		http.Error(w, "unsupported operation", http.StatusBadRequest)
@@ -202,12 +294,53 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if b == nil {
+		return
+	}
 	log.Trace().Msgf("[onvif] server response:\n%s", b)
 
 	w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
 	if _, err = w.Write(b); err != nil {
 		log.Error().Err(err).Caller().Send()
 	}
+}
+
+func (s deviceService) profileResponse(w http.ResponseWriter, body []byte, tag string, response func(string) []byte) []byte {
+	var request struct {
+		Body struct {
+			Operation struct {
+				ProfileToken       string
+				ConfigurationToken string
+			} `xml:",any"`
+		}
+	}
+	if err := xml.Unmarshal(body, &request); err != nil {
+		http.Error(w, "malformed request body", http.StatusBadRequest)
+		return nil
+	}
+	token := request.Body.Operation.ProfileToken
+	if tag == "ConfigurationToken" {
+		token = request.Body.Operation.ConfigurationToken
+	}
+	if s.profiles != nil && (!slices.Contains(s.profiles, token) || streams.Get(token) == nil) {
+		http.Error(w, "unknown "+tag, http.StatusBadRequest)
+		return nil
+	}
+	return response(token)
+}
+
+func (s deviceService) serviceURLs(r *http.Request) (string, string) {
+	base := serviceBaseURL(r)
+	suffix := ""
+	if s.routeName != "" {
+		suffix = "/" + s.routeName
+	}
+	if r.URL.Path == devicePath+suffix {
+		// Короткий адрес обслуживает оба сервиса.
+		endpoint := base + devicePath + suffix
+		return endpoint, endpoint
+	}
+	return base + onvif.PathDevice + suffix, base + onvif.PathMedia + suffix
 }
 
 func serviceBaseURL(r *http.Request) string {

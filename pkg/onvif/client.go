@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-const PathDevice = "/onvif/device_service"
+const (
+	PathDevice = "/onvif/device_service"
+	PathMedia  = "/onvif/media_service"
+)
 
 type Client struct {
 	url *url.URL
@@ -39,7 +42,7 @@ func NewClient(rawURL string) (*Client, error) {
 	}
 
 	s := FindTagValue(b, "Media.+?XAddr")
-	client.mediaURL = baseURL + GetPath(s, "/onvif/media_service")
+	client.mediaURL = baseURL + GetPath(s, PathMedia)
 
 	s = FindTagValue(b, "Imaging.+?XAddr")
 	client.imaginURL = baseURL + GetPath(s, "/onvif/imaging_service")

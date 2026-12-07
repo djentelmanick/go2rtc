@@ -60,12 +60,15 @@ func GetCapabilitiesResponse(host string) []byte {
 }
 
 func (d DeviceIdentification) CapabilitiesResponse(baseURL string) []byte {
-	baseURL = escapeXML(baseURL)
+	return d.CapabilitiesResponseAt(baseURL+PathDevice, baseURL+PathMedia)
+}
+
+func (d DeviceIdentification) CapabilitiesResponseAt(deviceURL, mediaURL string) []byte {
 	e := NewEnvelope()
 	e.Appendf(`<tds:GetCapabilitiesResponse>
 	<tds:Capabilities>
 		<tt:Device>
-			<tt:XAddr>%s/onvif/device_service</tt:XAddr>`, baseURL)
+			<tt:XAddr>%s</tt:XAddr>`, escapeXML(deviceURL))
 	if v := d.ONVIFVersion; v.Major != 0 {
 		e.Appendf(`<tt:System>
 				<tt:DiscoveryResolve>false</tt:DiscoveryResolve>
@@ -80,7 +83,7 @@ func (d DeviceIdentification) CapabilitiesResponse(baseURL string) []byte {
 	e.Appendf(`
 		</tt:Device>
 		<tt:Media>
-			<tt:XAddr>%s/onvif/media_service</tt:XAddr>
+			<tt:XAddr>%s</tt:XAddr>
 			<tt:StreamingCapabilities>
 				<tt:RTPMulticast>false</tt:RTPMulticast>
 				<tt:RTP_TCP>false</tt:RTP_TCP>
@@ -88,7 +91,7 @@ func (d DeviceIdentification) CapabilitiesResponse(baseURL string) []byte {
 			</tt:StreamingCapabilities>
 		</tt:Media>
 	</tds:Capabilities>
-</tds:GetCapabilitiesResponse>`, baseURL)
+</tds:GetCapabilitiesResponse>`, escapeXML(mediaURL))
 	return e.Bytes()
 }
 
@@ -97,20 +100,23 @@ func GetServicesResponse(host string) []byte {
 }
 
 func ServicesResponse(baseURL string) []byte {
-	baseURL = escapeXML(baseURL)
+	return ServicesResponseAt(baseURL+PathDevice, baseURL+PathMedia)
+}
+
+func ServicesResponseAt(deviceURL, mediaURL string) []byte {
 	e := NewEnvelope()
 	e.Appendf(`<tds:GetServicesResponse>
 	<tds:Service>
 		<tds:Namespace>http://www.onvif.org/ver10/device/wsdl</tds:Namespace>
-		<tds:XAddr>%s/onvif/device_service</tds:XAddr>
+		<tds:XAddr>%s</tds:XAddr>
 		<tds:Version><tt:Major>2</tt:Major><tt:Minor>5</tt:Minor></tds:Version>
 	</tds:Service>
 	<tds:Service>
 		<tds:Namespace>http://www.onvif.org/ver10/media/wsdl</tds:Namespace>
-		<tds:XAddr>%s/onvif/media_service</tds:XAddr>
+		<tds:XAddr>%s</tds:XAddr>
 		<tds:Version><tt:Major>2</tt:Major><tt:Minor>5</tt:Minor></tds:Version>
 	</tds:Service>
-</tds:GetServicesResponse>`, baseURL, baseURL)
+</tds:GetServicesResponse>`, escapeXML(deviceURL), escapeXML(mediaURL))
 	return e.Bytes()
 }
 
@@ -169,8 +175,8 @@ func GetProfileResponse(name string) []byte {
 
 func appendProfile(e *Envelope, tag, name string) {
 	// go2rtc name = ONVIF Profile Name = ONVIF Profile token
-	e.Appendf(`<trt:%s token="%s" fixed="true">`, tag, name)
-	e.Appendf(`<tt:Name>%s</tt:Name>`, name)
+	e.Appendf(`<trt:%s token="%s" fixed="true">`, tag, escapeXML(name))
+	e.Appendf(`<tt:Name>%s</tt:Name>`, escapeXML(name))
 	appendVideoSourceConfiguration(e, "VideoSourceConfiguration", name)
 	appendVideoEncoderConfiguration(e, "VideoEncoderConfiguration")
 	e.Appendf(`</trt:%s>`, tag)
@@ -184,7 +190,7 @@ func GetVideoSourcesResponse(names []string) []byte {
 		e.Appendf(`<trt:VideoSources token="%s">
 	<tt:Framerate>30.000000</tt:Framerate>
 	<tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution>
-</trt:VideoSources>`, name)
+</trt:VideoSources>`, escapeXML(name))
 	}
 	e.Append(`</trt:GetVideoSourcesResponse>`)
 	return e.Bytes()
@@ -210,6 +216,7 @@ func GetVideoSourceConfigurationResponse(name string) []byte {
 
 func appendVideoSourceConfiguration(e *Envelope, tag, name string) {
 	// go2rtc name = ONVIF VideoSourceConfiguration token
+	name = escapeXML(name)
 	e.Appendf(`<tt:%s token="%s" fixed="true">
 	<tt:Name>VSC</tt:Name>
 	<tt:SourceToken>%s</tt:SourceToken>
@@ -249,13 +256,13 @@ func appendVideoEncoderConfiguration(e *Envelope, tag string) {
 
 func GetStreamUriResponse(uri string) []byte {
 	e := NewEnvelope()
-	e.Appendf(`<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`, uri)
+	e.Appendf(`<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`, escapeXML(uri))
 	return e.Bytes()
 }
 
 func GetSnapshotUriResponse(uri string) []byte {
 	e := NewEnvelope()
-	e.Appendf(`<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetSnapshotUriResponse>`, uri)
+	e.Appendf(`<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetSnapshotUriResponse>`, escapeXML(uri))
 	return e.Bytes()
 }
 

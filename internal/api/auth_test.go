@@ -49,3 +49,43 @@ func TestMiddlewareAuth(t *testing.T) {
 		})
 	}
 }
+
+func TestBasicAuthONVIFPaths(t *testing.T) {
+	mux, allowed, paths := http.DefaultServeMux, allowPaths, noAuthPaths
+	http.DefaultServeMux = http.NewServeMux()
+	allowPaths = []string{"/onvif_device", "/onvif_device/", "/onvif_device_private",
+		"/onvif_device/private", "/onvif_device%2fother", "/onvif_device_disabled/private"}
+	noAuthPaths = nil
+	t.Cleanup(func() {
+		http.DefaultServeMux, allowPaths, noAuthPaths = mux, allowed, paths
+	})
+	ok := func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	HandleFuncNoAuth("/onvif_device", ok)
+	HandleFuncNoAuth("/onvif_device/", ok)
+	HandleFuncNoAuth("/onvif_device_disabled/", ok)
+	HandleFunc("/onvif_device_private", ok)
+	HandleFunc("/onvif_device/private", ok)
+	HandleFunc("/onvif_device%2fother", ok)
+	HandleFunc("/onvif_device_disabled/private", ok)
+	handler := middlewareAuth("user", "password", true, http.DefaultServeMux)
+
+	for _, tt := range []struct {
+		path string
+		want int
+	}{
+		{"/onvif_device", http.StatusNoContent},
+		{"/onvif_device/camera1", http.StatusNoContent},
+		{"/onvif_device_private", http.StatusUnauthorized},
+		{"/onvif_device/private", http.StatusUnauthorized},
+		{"/onvif_device%2fother", http.StatusUnauthorized},
+		{"/onvif_device_disabled/private", http.StatusUnauthorized},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, tt.path, nil))
+			require.Equal(t, tt.want, w.Code)
+		})
+	}
+}
