@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -217,4 +218,59 @@ func TestDeviceRouteRequiresONVIFCredentials(t *testing.T) {
 	require.Contains(t, result.Header().Get("Content-Type"), "application/soap+xml")
 	result = routeRequest(http.HandlerFunc(router.serveHTTP), "/onvif_device/front", onvif.DeviceGetCapabilities, "")
 	require.Equal(t, http.StatusOK, result.Code)
+}
+
+func TestGetOSDs(t *testing.T) {
+	for _, name := range []string{"osd & front", "osd_back"} {
+		_, err := streams.New(name)
+		require.NoError(t, err)
+		t.Cleanup(func() { streams.Delete(name) })
+	}
+	user := url.UserPassword("test-user", "test-password")
+	router := loadDeviceRouter(t, onvif.NewAuth(user.Username(), "test-password"), `routes:
+  front:
+    profiles: ["osd & front"]
+`)
+
+	const frontToken = `<trt:VideoSourceConfigurationToken>osd &amp; front</trt:VideoSourceConfigurationToken>`
+	const backToken = `<trt:VideoSourceConfigurationToken>osd_back</trt:VideoSourceConfigurationToken>`
+	const unknownToken = `<trt:VideoSourceConfigurationToken>unknown</trt:VideoSourceConfigurationToken>`
+	for _, tc := range []struct {
+		name, path, token string
+		user              *url.Userinfo
+		status            int
+		fault             string
+	}{
+		{"all sources on default device", "/onvif/media_service", "", user, http.StatusOK, ""},
+		{"all sources on named device", "/onvif/media_service/front", "", user, http.StatusOK, ""},
+		{"known source on default device", "/onvif/media_service", backToken, user, http.StatusOK, ""},
+		{"known source on named device", "/onvif_device/front", frontToken, user, http.StatusOK, ""},
+		{"source from another route", "/onvif_device/front", backToken, user, http.StatusBadRequest, "ter:NoConfig"},
+		{"unknown source on default device", "/onvif_device", unknownToken, user, http.StatusBadRequest, "ter:NoConfig"},
+		{"unauthenticated", "/onvif/media_service/front", frontToken, nil, http.StatusUnauthorized, "ter:NotAuthorized"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			envelope := onvif.NewEnvelopeWithUser(tc.user)
+			envelope.Append(`<trt:GetOSDs>`, tc.token, `</trt:GetOSDs>`)
+			request := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(string(envelope.Bytes())))
+			result := httptest.NewRecorder()
+			router.serveHTTP(result, request)
+			require.Equal(t, tc.status, result.Code, result.Body.String())
+			require.Contains(t, result.Header().Get("Content-Type"), "application/soap+xml")
+			if tc.fault != "" {
+				require.Contains(t, result.Body.String(), tc.fault)
+				return
+			}
+			var response struct {
+				OSDs *struct {
+					XMLName xml.Name
+					List    []struct{} `xml:"OSD"`
+				} `xml:"Body>GetOSDsResponse"`
+			}
+			require.NoError(t, xml.Unmarshal(result.Body.Bytes(), &response))
+			require.NotNil(t, response.OSDs)
+			require.Equal(t, "http://www.onvif.org/ver10/media/wsdl", response.OSDs.XMLName.Space)
+			require.Empty(t, response.OSDs.List)
+		})
+	}
 }

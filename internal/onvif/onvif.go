@@ -269,6 +269,22 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	case onvif.MediaGetVideoSourceConfiguration:
 		b = s.profileResponse(w, b, "ConfigurationToken", onvif.GetVideoSourceConfigurationResponse)
 
+	case onvif.MediaGetOSDs:
+		var request struct {
+			Token *string `xml:"Body>GetOSDs>VideoSourceConfigurationToken"`
+		}
+		if err := xml.Unmarshal(b, &request); err != nil {
+			http.Error(w, "malformed request body", http.StatusBadRequest)
+			return
+		}
+		if request.Token != nil && !s.hasProfile(*request.Token) {
+			w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write(onvif.NoConfigResponse())
+			return
+		}
+		b = onvif.StaticResponse(operation)
+
 	case onvif.MediaGetStreamUri:
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {
@@ -322,11 +338,15 @@ func (s deviceService) profileResponse(w http.ResponseWriter, body []byte, tag s
 	if tag == "ConfigurationToken" {
 		token = request.Body.Operation.ConfigurationToken
 	}
-	if s.profiles != nil && (!slices.Contains(s.profiles, token) || streams.Get(token) == nil) {
+	if s.profiles != nil && !s.hasProfile(token) {
 		http.Error(w, "unknown "+tag, http.StatusBadRequest)
 		return nil
 	}
 	return response(token)
+}
+
+func (s deviceService) hasProfile(token string) bool {
+	return (s.profiles == nil || slices.Contains(s.profiles, token)) && streams.Get(token) != nil
 }
 
 func (s deviceService) serviceURLs(r *http.Request) (string, string) {

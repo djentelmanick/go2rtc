@@ -29,6 +29,7 @@ const (
 	MediaGetAudioEncoderConfigurations       = "GetAudioEncoderConfigurations"
 	MediaGetAudioSources                     = "GetAudioSources"
 	MediaGetAudioSourceConfigurations        = "GetAudioSourceConfigurations"
+	MediaGetOSDs                             = "GetOSDs"
 	MediaGetProfile                          = "GetProfile"
 	MediaGetProfiles                         = "GetProfiles"
 	MediaGetSnapshotUri                      = "GetSnapshotUri"
@@ -177,8 +178,8 @@ func appendProfile(e *Envelope, tag, name string) {
 	// go2rtc name = ONVIF Profile Name = ONVIF Profile token
 	e.Appendf(`<trt:%s token="%s" fixed="true">`, tag, escapeXML(name))
 	e.Appendf(`<tt:Name>%s</tt:Name>`, escapeXML(name))
-	appendVideoSourceConfiguration(e, "VideoSourceConfiguration", name)
-	appendVideoEncoderConfiguration(e, "VideoEncoderConfiguration")
+	appendVideoSourceConfiguration(e, "tt:VideoSourceConfiguration", name)
+	appendVideoEncoderConfiguration(e, "tt:VideoEncoderConfiguration")
 	e.Appendf(`</trt:%s>`, tag)
 }
 
@@ -200,7 +201,7 @@ func GetVideoSourceConfigurationsResponse(names []string) []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetVideoSourceConfigurationsResponse>`)
 	for _, name := range names {
-		appendVideoSourceConfiguration(e, "Configurations", name)
+		appendVideoSourceConfiguration(e, "trt:Configurations", name)
 	}
 	e.Append(`</trt:GetVideoSourceConfigurationsResponse>`)
 	return e.Bytes()
@@ -209,7 +210,7 @@ func GetVideoSourceConfigurationsResponse(names []string) []byte {
 func GetVideoSourceConfigurationResponse(name string) []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetVideoSourceConfigurationResponse>`)
-	appendVideoSourceConfiguration(e, "Configuration", name)
+	appendVideoSourceConfiguration(e, "trt:Configuration", name)
 	e.Append(`</trt:GetVideoSourceConfigurationResponse>`)
 	return e.Bytes()
 }
@@ -217,17 +218,18 @@ func GetVideoSourceConfigurationResponse(name string) []byte {
 func appendVideoSourceConfiguration(e *Envelope, tag, name string) {
 	// go2rtc name = ONVIF VideoSourceConfiguration token
 	name = escapeXML(name)
-	e.Appendf(`<tt:%s token="%s" fixed="true">
+	e.Appendf(`<%s token="%s">
 	<tt:Name>VSC</tt:Name>
+	<tt:UseCount>1</tt:UseCount>
 	<tt:SourceToken>%s</tt:SourceToken>
 	<tt:Bounds x="0" y="0" width="1920" height="1080"></tt:Bounds>
-</tt:%s>`, tag, name, name, tag)
+</%s>`, tag, name, name, tag)
 }
 
 func GetVideoEncoderConfigurationsResponse() []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetVideoEncoderConfigurationsResponse>`)
-	appendVideoEncoderConfiguration(e, "VideoEncoderConfigurations")
+	appendVideoEncoderConfiguration(e, "trt:Configurations")
 	e.Append(`</trt:GetVideoEncoderConfigurationsResponse>`)
 	return e.Bytes()
 }
@@ -235,14 +237,14 @@ func GetVideoEncoderConfigurationsResponse() []byte {
 func GetVideoEncoderConfigurationResponse() []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetVideoEncoderConfigurationResponse>`)
-	appendVideoEncoderConfiguration(e, "VideoEncoderConfiguration")
+	appendVideoEncoderConfiguration(e, "trt:Configuration")
 	e.Append(`</trt:GetVideoEncoderConfigurationResponse>`)
 	return e.Bytes()
 }
 
 func appendVideoEncoderConfiguration(e *Envelope, tag string) {
 	// empty `RateControl` important for UniFi Protect
-	e.Appendf(`<tt:%s token="vec">
+	e.Appendf(`<%s token="vec">
 		<tt:Name>VEC</tt:Name>
         <tt:UseCount>1</tt:UseCount>
 		<tt:Encoding>H264</tt:Encoding>
@@ -250,19 +252,32 @@ func appendVideoEncoderConfiguration(e *Envelope, tag string) {
         <tt:Quality>0</tt:Quality>
 		<tt:RateControl><tt:FrameRateLimit>30</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>8192</tt:BitrateLimit></tt:RateControl>
         <tt:H264><tt:GovLength>10</tt:GovLength><tt:H264Profile>Main</tt:H264Profile></tt:H264>
+        <tt:Multicast>
+            <tt:Address><tt:Type>IPv4</tt:Type><tt:IPv4Address>0.0.0.0</tt:IPv4Address></tt:Address>
+            <tt:Port>0</tt:Port><tt:TTL>0</tt:TTL><tt:AutoStart>false</tt:AutoStart>
+        </tt:Multicast>
         <tt:SessionTimeout>PT10S</tt:SessionTimeout>
-	</tt:%s>`, tag, tag)
+	</%s>`, tag, tag)
 }
 
 func GetStreamUriResponse(uri string) []byte {
-	e := NewEnvelope()
-	e.Appendf(`<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`, escapeXML(uri))
-	return e.Bytes()
+	return mediaURIResponse(MediaGetStreamUri, uri)
 }
 
 func GetSnapshotUriResponse(uri string) []byte {
+	return mediaURIResponse(MediaGetSnapshotUri, uri)
+}
+
+func mediaURIResponse(operation, uri string) []byte {
 	e := NewEnvelope()
-	e.Appendf(`<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetSnapshotUriResponse>`, escapeXML(uri))
+	e.Appendf(`<trt:%sResponse>
+	<trt:MediaUri>
+		<tt:Uri>%s</tt:Uri>
+		<tt:InvalidAfterConnect>false</tt:InvalidAfterConnect>
+		<tt:InvalidAfterReboot>false</tt:InvalidAfterReboot>
+		<tt:Timeout>PT0S</tt:Timeout>
+	</trt:MediaUri>
+</trt:%sResponse>`, operation, escapeXML(uri), operation)
 	return e.Bytes()
 }
 
@@ -300,6 +315,21 @@ func NotAuthorizedResponse() []byte {
 	return e.Bytes()
 }
 
+func NoConfigResponse() []byte {
+	e := NewEnvelope()
+	e.Append(`<s:Fault xmlns:ter="http://www.onvif.org/ver10/error">
+	<s:Code>
+		<s:Value>s:Sender</s:Value>
+		<s:Subcode>
+			<s:Value>ter:InvalidArgVal</s:Value>
+			<s:Subcode><s:Value>ter:NoConfig</s:Value></s:Subcode>
+		</s:Subcode>
+	</s:Code>
+	<s:Reason><s:Text xml:lang="en">Unknown video source configuration</s:Text></s:Reason>
+</s:Fault>`)
+	return e.Bytes()
+}
+
 var responses = map[string]string{
 	ServiceGetServiceCapabilities: `<trt:GetServiceCapabilitiesResponse>
 	<trt:Capabilities SnapshotUri="true" Rotation="false" VideoSourceMode="false" OSD="false" TemporaryOSDText="false" EXICompression="false">
@@ -321,6 +351,7 @@ var responses = map[string]string{
 	MediaGetAudioEncoderConfigurations: `<trt:GetAudioEncoderConfigurationsResponse />`,
 	MediaGetAudioSources:               `<trt:GetAudioSourcesResponse />`,
 	MediaGetAudioSourceConfigurations:  `<trt:GetAudioSourceConfigurationsResponse />`,
+	MediaGetOSDs:                       `<trt:GetOSDsResponse />`,
 
 	MediaGetVideoEncoderConfigurationOptions: `<trt:GetVideoEncoderConfigurationOptionsResponse>
    <trt:Options>
