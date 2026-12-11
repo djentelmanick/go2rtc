@@ -97,6 +97,10 @@ func writeHeaders(s *strings.Builder, header textproto.MIMEHeader) {
 		"Content-Length",
 	} {
 		if v := header[k]; len(v) != 0 {
+			// m.sphere распознаёт этот заголовок только с прописными WWW.
+			if k == "Www-Authenticate" {
+				k = "WWW-Authenticate"
+			}
 			s.WriteString(k + ": " + v[0] + EndLine)
 		}
 	}

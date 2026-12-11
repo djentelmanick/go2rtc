@@ -209,7 +209,7 @@ func TestWriteHeadersOrder(t *testing.T) {
 		"Session: 12345\r\n" +
 		"Server: go2rtc\r\n" +
 		"Public: OPTIONS, DESCRIBE\r\n" +
-		"Www-Authenticate: Basic realm=\"go2rtc\"\r\n" +
+		"WWW-Authenticate: Basic realm=\"go2rtc\"\r\n" +
 		"Content-Length: 0\r\n"
 
 	var s strings.Builder
