@@ -163,6 +163,19 @@ func Get(name string) *Stream {
 	return streams[name]
 }
 
+func GetChannelProfile(channel, profile string) *Stream {
+	streamsMu.Lock()
+	defer streamsMu.Unlock()
+
+	if channel == "" || streams[channel] == nil || (profileOwners[channel] != "" && profileOwners[channel] != channel) {
+		return nil
+	}
+	if profile == channel || profileOwners[profile] == channel {
+		return streams[profile]
+	}
+	return nil
+}
+
 func Delete(name string) {
 	streamsMu.Lock()
 	defer streamsMu.Unlock()

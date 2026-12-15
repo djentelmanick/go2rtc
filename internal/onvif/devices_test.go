@@ -2,12 +2,14 @@ package onvif
 
 import (
 	"encoding/xml"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexxIT/go2rtc/internal/rtsp"
 	"github.com/AlexxIT/go2rtc/internal/streams"
@@ -105,11 +107,22 @@ devices:
 		}
 		require.NoError(t, xml.Unmarshal(w.Body.Bytes(), &media))
 		require.Equal(t, "rtsp://[2001:db8::1]:8554/"+url.PathEscape(s.channel), media.URI)
+
+		w = request(s.serveDeviceHTTP, onvif.PathMedia, onvif.MediaGetSnapshotUri, "<trt:ProfileToken>"+token.String()+"</trt:ProfileToken>", user)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var snapshot struct {
+			URI     string `xml:"Body>GetSnapshotUriResponse>MediaUri>Uri"`
+			Timeout string `xml:"Body>GetSnapshotUriResponse>MediaUri>Timeout"`
+		}
+		require.NoError(t, xml.Unmarshal(w.Body.Bytes(), &snapshot))
+		require.Equal(t, "http://[2001:db8::1]:"+s.port+deviceSnapshotPath+"?profile="+url.QueryEscape(s.channel), snapshot.URI)
+		require.Equal(t, "PT0S", snapshot.Timeout)
 	}
 
 	for _, test := range []struct{ operation, tag string }{
 		{onvif.MediaGetProfile, "ProfileToken"},
 		{onvif.MediaGetStreamUri, "ProfileToken"},
+		{onvif.MediaGetSnapshotUri, "ProfileToken"},
 		{onvif.MediaGetVideoSourceConfiguration, "ConfigurationToken"},
 	} {
 		w := request(first.serveDeviceHTTP, onvif.PathMedia, test.operation, "<trt:"+test.tag+">parking</trt:"+test.tag+">", user)
@@ -126,6 +139,81 @@ devices:
 	w = request(global.serveHTTP, onvif.PathMedia, onvif.MediaGetProfiles, "", nil)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, 2, strings.Count(w.Body.String(), "<trt:Profiles token="))
+}
+
+func TestVirtualONVIFSnapshotAccess(t *testing.T) {
+	for _, name := range []string{"entrance", "parking"} {
+		_, err := streams.New(name)
+		require.NoError(t, err)
+		t.Cleanup(func() { streams.Delete(name) })
+	}
+	service := deviceService{channel: "entrance", auth: onvif.NewAuth("viewer", "test-password")}
+	for _, test := range []struct {
+		name, query, password string
+		status                int
+	}{
+		{"no credentials", "profile=entrance", "", http.StatusUnauthorized},
+		{"wrong password", "profile=entrance", "wrong", http.StatusUnauthorized},
+		{"foreign profile", "profile=parking", "test-password", http.StatusNotFound},
+		{"raw source URL", "profile=rtsp%3A%2F%2F192.0.2.21", "test-password", http.StatusNotFound},
+		{"duplicate profile", "profile=entrance&profile=parking", "test-password", http.StatusBadRequest},
+		{"extra options", "profile=entrance&width=100000", "test-password", http.StatusBadRequest},
+		{"bad escape", "profile=%GG", "test-password", http.StatusBadRequest},
+		{"configured profile reaches renderer", "profile=entrance", "test-password", http.StatusBadGateway},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, deviceSnapshotPath+"?"+test.query, nil)
+			if test.password != "" {
+				r.SetBasicAuth("viewer", test.password)
+			}
+			w := httptest.NewRecorder()
+			service.serveDeviceHTTP(w, r)
+			require.Equal(t, test.status, w.Code, w.Body.String())
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			require.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
+			if test.status == http.StatusUnauthorized {
+				require.Equal(t, []string{`Basic realm="ONVIF"`}, w.Header()["WWW-Authenticate"])
+			}
+		})
+	}
+	r := httptest.NewRequest(http.MethodPost, deviceSnapshotPath+"?profile=entrance", nil)
+	w := httptest.NewRecorder()
+	service.serveDeviceHTTP(w, r)
+	require.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	require.Equal(t, http.MethodGet, w.Header().Get("Allow"))
+
+	for range cap(snapshotSlots) {
+		snapshotSlots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range cap(snapshotSlots) {
+			<-snapshotSlots
+		}
+	})
+	r = httptest.NewRequest(http.MethodGet, deviceSnapshotPath+"?profile=entrance", nil)
+	r.SetBasicAuth("viewer", "test-password")
+	w = httptest.NewRecorder()
+	service.serveDeviceHTTP(w, r)
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+}
+
+func TestVirtualONVIFSnapshotChallengeCasing(t *testing.T) {
+	service := deviceService{channel: "entrance", auth: onvif.NewAuth("viewer", "test-password")}
+	server := httptest.NewServer(http.HandlerFunc(service.serveDeviceHTTP))
+	t.Cleanup(server.Close)
+
+	addr := server.Listener.Addr().String()
+	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+
+	_, err = io.WriteString(conn, "GET "+deviceSnapshotPath+"?profile=entrance HTTP/1.1\r\nHost: "+addr+"\r\nConnection: close\r\n\r\n")
+	require.NoError(t, err)
+	response, err := io.ReadAll(conn)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(string(response), "HTTP/1.1 401 Unauthorized\r\n"))
+	require.Contains(t, string(response), "\r\nWWW-Authenticate: Basic realm=\"ONVIF\"\r\n")
 }
 
 func TestONVIFClientReadsEscapedProfile(t *testing.T) {

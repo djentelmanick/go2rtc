@@ -215,12 +215,15 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case onvif.MediaGetSnapshotUri:
 		if s.channel != "" {
-			http.Error(w, "unsupported operation", http.StatusBadRequest)
-			return
+			token, _, ok := s.mediaToken(w, b, "ProfileToken", s.mediaSources())
+			if !ok {
+				return
+			}
+			b = onvif.GetSnapshotUriResponse(s.serviceBaseURL(r) + deviceSnapshotPath + "?profile=" + url.QueryEscape(token))
+		} else {
+			token := html.UnescapeString(onvif.FindTagValue(b, "ProfileToken"))
+			b = onvif.GetSnapshotUriResponse(s.serviceBaseURL(r) + "/api/frame.jpeg?src=" + url.QueryEscape(token))
 		}
-		token := html.UnescapeString(onvif.FindTagValue(b, "ProfileToken"))
-		uri := "http://" + r.Host + "/api/frame.jpeg?src=" + url.QueryEscape(token)
-		b = onvif.GetSnapshotUriResponse(uri)
 
 	default:
 		http.Error(w, "unsupported operation", http.StatusBadRequest)

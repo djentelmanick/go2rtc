@@ -21,6 +21,10 @@ func NewAuth(username, password string) *Auth {
 	return &Auth{username: username, password: password}
 }
 
+func (a *Auth) ValidateCredentials(username, password string) bool {
+	return CompareHash(a.username, username)+CompareHash(a.password, password) == 2
+}
+
 func (a *Auth) Validate(b []byte) bool {
 	username := FindTagValue(b, "Username")
 	password := FindTagValue(b, "Password")
@@ -36,7 +40,7 @@ func (a *Auth) Validate(b []byte) bool {
 	}
 
 	if passwordType == "" || strings.HasSuffix(passwordType, "#PasswordText") {
-		return CompareHash(a.username, username)+CompareHash(a.password, password) == 2
+		return a.ValidateCredentials(username, password)
 	}
 
 	nonce := FindTagValue(b, "Nonce")

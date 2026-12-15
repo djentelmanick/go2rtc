@@ -23,7 +23,7 @@ Go2rtc exposes one video source per channel. A regular stream has one ONVIF prof
 
 The ONVIF module does not support Basic authentication. Therefore `/onvif/*` will use the `username` and `password` from the RTSP module. If it is not specified, it will use `username` and `password` from the API module.
 
-ONVIF clients receive a video stream from the RTSP module and snapshots from the API module. And they will use the same username and password that you provided to connect to ONVIF.
+ONVIF clients receive video from the RTSP module. The default ONVIF endpoint uses the API module for snapshots.
 
 ### Device identification
 
@@ -52,6 +52,8 @@ The ONVIF service URI uses the request host, port and scheme. The IP and MAC add
 ### Devices on separate ports
 
 Use `onvif.devices` to expose several ONVIF devices from one go2rtc instance. Each device has its own HTTP port and advertises one video source with all profiles of the selected channel. Video uses the shared `rtsp.listen` port.
+
+`GetSnapshotUri` returns a JPEG URL on the device's HTTP port. If the gateway has credentials, the client uses those same credentials for HTTP Basic authentication when downloading the JPEG. Keep device ports on a trusted network or use TLS at the network edge. The snapshot URL accepts only profiles of that device.
 
 1. Copy the [multiport YAML example](../../go2rtc-onvif-multiport.example.yaml) to `go2rtc.yaml` and replace the example sources in `streams`. Set `GO2RTC_PASSWORD` in the go2rtc process environment before starting the example.
 2. Give each device a unique `listen` port, one stream name in `channels`, and its own `identification`. Set a unique `serial_number` to keep the device identity stable when its address changes.

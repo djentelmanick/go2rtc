@@ -49,7 +49,15 @@ func handlerKeyframe(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, api.StreamNotFound, http.StatusNotFound)
 		return
 	}
+	serveKeyframe(w, r, stream, query)
+}
 
+// ServeSnapshot uses a resolved stream and the default JPEG options.
+func ServeSnapshot(w http.ResponseWriter, r *http.Request, stream *streams.Stream) {
+	serveKeyframe(w, r, stream, nil)
+}
+
+func serveKeyframe(w http.ResponseWriter, r *http.Request, stream *streams.Stream, query url.Values) {
 	var b []byte
 
 	if s := query.Get("cache"); s != "" {
@@ -86,6 +94,7 @@ func handlerKeyframe(w http.ResponseWriter, r *http.Request) {
 
 	if err := stream.AddConsumer(cons); err != nil {
 		log.Error().Err(err).Caller().Send()
+		http.Error(w, "can't get frame", http.StatusBadGateway)
 		return
 	}
 
@@ -115,8 +124,9 @@ func handlerKeyframe(w http.ResponseWriter, r *http.Request) {
 	case core.CodecH264, core.CodecH265:
 		ts := time.Now()
 		var err error
-		if b, err = ffmpeg.JPEGWithQuery(b, query); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if b, err = ffmpeg.JPEGWithQuery(r.Context(), b, query); err != nil {
+			log.Error().Err(err).Caller().Send()
+			http.Error(w, "can't convert frame to JPEG", http.StatusInternalServerError)
 			return
 		}
 		log.Debug().Msgf("[mjpeg] transcoding time=%s", time.Since(ts))
@@ -151,7 +161,9 @@ func writeJPEGResponse(w http.ResponseWriter, b []byte) {
 	h := w.Header()
 	h.Set("Content-Type", "image/jpeg")
 	h.Set("Content-Length", strconv.Itoa(len(b)))
-	h.Set("Cache-Control", "no-cache")
+	if h.Get("Cache-Control") == "" {
+		h.Set("Cache-Control", "no-cache")
+	}
 	h.Set("Connection", "close")
 	h.Set("Pragma", "no-cache")
 

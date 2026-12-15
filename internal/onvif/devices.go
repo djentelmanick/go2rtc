@@ -65,6 +65,9 @@ func startDevices(cfg onvif.ServerConfig, defaults onvif.DeviceIdentification, a
 func (s deviceService) serveDeviceHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch r.URL.EscapedPath() {
+	case deviceSnapshotPath:
+		s.serveSnapshot(w, r)
+		return
 	case onvif.PathDevice, onvif.PathMedia:
 	default:
 		http.NotFound(w, r)

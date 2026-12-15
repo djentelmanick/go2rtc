@@ -293,7 +293,12 @@ func GetStreamUriResponse(uri string) []byte {
 
 func GetSnapshotUriResponse(uri string) []byte {
 	e := NewEnvelope()
-	e.Appendf(`<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetSnapshotUriResponse>`, uri)
+	e.Appendf(`<trt:GetSnapshotUriResponse><trt:MediaUri>
+		<tt:Uri>%s</tt:Uri>
+		<tt:InvalidAfterConnect>false</tt:InvalidAfterConnect>
+		<tt:InvalidAfterReboot>false</tt:InvalidAfterReboot>
+		<tt:Timeout>PT0S</tt:Timeout>
+	</trt:MediaUri></trt:GetSnapshotUriResponse>`, escapeXML(uri))
 	return e.Bytes()
 }
 
