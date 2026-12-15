@@ -86,6 +86,33 @@ onvif:
 	}
 }
 
+func TestConfigValidatesStreamProfiles(t *testing.T) {
+	const valid = `streams:
+  entrance:
+    profiles:
+      main: rtsp://camera/main
+      sub: [rtsp://camera/sub]
+onvif:
+  devices:
+    entrance:
+      listen: ':20001'
+      channels: [entrance]
+`
+	require.NoError(t, validateConfig([]byte(valid)))
+	for _, test := range []struct{ old, replacement, message string }{
+		{"main:", "other:", "must be a mapping with a main profile"},
+		{"sub:", "sub/low:", "invalid profile name"},
+		{"[rtsp://camera/sub]", "[]", "must be a non-empty source"},
+		{"[rtsp://camera/sub]", "[rtsp://camera/sub, 42]", "must be a non-empty source"},
+		{"    profiles:", "    url: rtsp://camera/live\n    profiles:", "cannot be combined with url"},
+		{"onvif:", "  entrance_sub: rtsp://other/live\nonvif:", "generated stream"},
+		{"[entrance]", "[entrance_sub]", `stream "entrance_sub" not found`},
+	} {
+		data := strings.Replace(valid, test.old, test.replacement, 1)
+		require.ErrorContains(t, validateConfig([]byte(data)), test.message)
+	}
+}
+
 func TestConfigPatchUpdatesONVIFFields(t *testing.T) {
 	oldPath := app.ConfigPath
 	app.ConfigPath = filepath.Join(t.TempDir(), "go2rtc.yaml")

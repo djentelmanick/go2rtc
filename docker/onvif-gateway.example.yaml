@@ -1,0 +1,54 @@
+api:
+  # WebUI и глобальный ONVIF по пути /onvif/device_service.
+  listen: ":1984"
+
+rtsp:
+  # Все профили отдаются через один RTSP-порт.
+  listen: ":8554"
+  # Логин и пароль для подключения к ONVIF-устройствам и RTSP-потокам.
+  # username: admin
+  # password: "admin"
+
+# Замените примеры RTSP-адресов на адреса своих камер.
+# Для Main Stream и Sub-Stream в m.sphere Live View задайте профили main и sub.
+# При одном профиле оба режима показывают один поток. Остальные профили доступны по ONVIF.
+# streams:
+#   entrance:
+#     profiles:
+#       main: rtsp://192.0.2.21/stream1
+#       sub: rtsp://192.0.2.21/stream2
+#   parking: rtsp://192.0.2.22/stream1
+
+onvif:
+  # Идентификация глобального устройства на api.listen.
+  # IP и MAC берутся с интерфейса go2rtc, который принял ONVIF-запрос.
+  name: HIKVISION iDS-2CD7A26G0/P-IZHS
+  location: ""
+  manufacturer: HIKVISION
+  model: iDS-2CD7A26G0/P-IZHS
+  hardware_id: "88"
+  firmware_version: "V5.8.60"
+  onvif_version: "20.06"
+  # serial_number: gateway-01
+
+  # Для каждого устройства задайте отдельный HTTP-порт и опубликуйте его
+  # с тем же номером в docker/compose.onvif.yaml. Затем снова запустите make onvif_gateway.
+  # В m.sphere укажите адрес шлюза и порт устройства. Путь /onvif/device_service общий.
+  # Устройства наследуют поля из onvif. По умолчанию name берётся из ключа устройства,
+  # а serial_number - из его адреса и порта. Для постоянного ID задайте serial_number явно.
+  # devices:
+  #   entrance:
+  #     listen: ":20001"
+  #     # m.sphere поддерживает один видеоканал на ONVIF-устройство.
+  #     channels: [entrance]
+  #     identification:
+  #       name: Entrance
+  #       location: Main entrance
+  #       serial_number: gateway-entrance
+  #   parking:
+  #     listen: ":20002"
+  #     channels: [parking]
+  #     identification:
+  #       name: Parking
+  #       location: Underground parking
+  #       serial_number: gateway-parking

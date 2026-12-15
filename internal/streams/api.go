@@ -1,7 +1,9 @@
 package streams
 
 import (
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/AlexxIT/go2rtc/internal/api"
 	"github.com/AlexxIT/go2rtc/internal/app"
@@ -52,12 +54,7 @@ func apiStreams(w http.ResponseWriter, r *http.Request) {
 			name = src
 		}
 
-		if _, err := New(name, query["src"]...); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-
-		if err := app.PatchConfig([]string{"streams", name}, query["src"]); err != nil {
+		if err := storeStream(name, query["src"], false); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
 
@@ -98,11 +95,45 @@ func apiStreams(w http.ResponseWriter, r *http.Request) {
 		}
 
 	case "DELETE":
-		delete(streams, src)
-
-		if err := app.PatchConfig([]string{"streams", src}, nil); err != nil {
+		if err := storeStream(src, nil, true); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		}
+	}
+}
+
+func storeStream(name string, sources []string, removing bool) error {
+	streamsMu.Lock()
+	defer streamsMu.Unlock()
+	path := streamConfigPath(name, removing)
+	if removing {
+		if err := app.PatchConfig(path, nil); err != nil {
+			return err
+		}
+		deleteStreamLocked(name)
+		return nil
+	}
+	if len(path) > 2 && len(sources) == 0 {
+		return errors.New("streams: a profile requires at least one source")
+	}
+	if err := validateSources(sources); err != nil {
+		return err
+	}
+	if err := app.PatchConfig(path, sources); err != nil {
+		return err
+	}
+	streams[name] = NewStream(sources)
+	return nil
+}
+
+func streamConfigPath(name string, removing bool) []string {
+	owner := profileOwners[name]
+	switch {
+	case owner == "" || (owner == name && removing):
+		return []string{"streams", name}
+	case owner == name:
+		return []string{"streams", name, "profiles", "main"}
+	default:
+		return []string{"streams", owner, "profiles", strings.TrimPrefix(name, owner+"_")}
 	}
 }
 

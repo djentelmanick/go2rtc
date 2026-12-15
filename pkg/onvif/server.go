@@ -2,7 +2,9 @@ package onvif
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -149,74 +151,108 @@ func GetDeviceInformationResponse(manuf, model, firmware, serial string) []byte 
 	return d.DeviceInformationResponse(serial)
 }
 
+type VideoSources map[string][]string
+
 func GetProfilesResponse(names []string) []byte {
+	return profilesResponse(names, nil)
+}
+
+func (s VideoSources) ProfilesResponse() []byte {
+	return profilesResponse(slices.Sorted(maps.Keys(s)), s)
+}
+
+func profilesResponse(names []string, sources VideoSources) []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetProfilesResponse>`)
-	for _, name := range names {
-		appendProfile(e, "Profiles", name)
+	for _, source := range names {
+		profiles := sources[source]
+		if len(profiles) == 0 {
+			profiles = []string{source}
+		}
+		for _, profile := range profiles {
+			appendProfile(e, "Profiles", profile, source, len(profiles))
+		}
 	}
 	e.Append(`</trt:GetProfilesResponse>`)
 	return e.Bytes()
 }
 
 func GetProfileResponse(name string) []byte {
+	return VideoSources(nil).ProfileResponse(name, name)
+}
+
+func (s VideoSources) ProfileResponse(profile, source string) []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetProfileResponse>`)
-	appendProfile(e, "Profile", name)
+	appendProfile(e, "Profile", profile, source, max(1, len(s[source])))
 	e.Append(`</trt:GetProfileResponse>`)
 	return e.Bytes()
 }
 
-func appendProfile(e *Envelope, tag, name string) {
-	// go2rtc name = ONVIF Profile Name = ONVIF Profile token
-	escaped := escapeXML(name)
+func appendProfile(e *Envelope, tag, profile, source string, useCount int) {
+	escaped := escapeXML(profile)
 	e.Appendf(`<trt:%s token="%s" fixed="true">`, tag, escaped)
 	e.Appendf(`<tt:Name>%s</tt:Name>`, escaped)
-	appendVideoSourceConfiguration(e, "VideoSourceConfiguration", name)
+	appendVideoSourceConfiguration(e, "tt:VideoSourceConfiguration", source, useCount)
 	appendVideoEncoderConfiguration(e, "VideoEncoderConfiguration")
 	e.Appendf(`</trt:%s>`, tag)
 }
 
+func (s VideoSources) SourcesResponse() []byte {
+	return GetVideoSourcesResponse(slices.Sorted(maps.Keys(s)))
+}
+
 func GetVideoSourcesResponse(names []string) []byte {
-	// go2rtc name = ONVIF VideoSource token
 	e := NewEnvelope()
 	e.Append(`<trt:GetVideoSourcesResponse>`)
-	for _, name := range names {
+	for _, source := range names {
 		e.Appendf(`<trt:VideoSources token="%s">
 	<tt:Framerate>30.000000</tt:Framerate>
 	<tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution>
-</trt:VideoSources>`, escapeXML(name))
+</trt:VideoSources>`, escapeXML(source))
 	}
 	e.Append(`</trt:GetVideoSourcesResponse>`)
 	return e.Bytes()
 }
 
 func GetVideoSourceConfigurationsResponse(names []string) []byte {
+	return configurationsResponse(names, nil)
+}
+
+func (s VideoSources) ConfigurationsResponse() []byte {
+	return configurationsResponse(slices.Sorted(maps.Keys(s)), s)
+}
+
+func configurationsResponse(names []string, sources VideoSources) []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetVideoSourceConfigurationsResponse>`)
-	for _, name := range names {
-		appendVideoSourceConfiguration(e, "Configurations", name)
+	for _, source := range names {
+		appendVideoSourceConfiguration(e, "trt:Configurations", source, max(1, len(sources[source])))
 	}
 	e.Append(`</trt:GetVideoSourceConfigurationsResponse>`)
 	return e.Bytes()
 }
 
 func GetVideoSourceConfigurationResponse(name string) []byte {
+	return VideoSources(nil).ConfigurationResponse(name)
+}
+
+func (s VideoSources) ConfigurationResponse(source string) []byte {
 	e := NewEnvelope()
 	e.Append(`<trt:GetVideoSourceConfigurationResponse>`)
-	appendVideoSourceConfiguration(e, "Configuration", name)
+	appendVideoSourceConfiguration(e, "trt:Configuration", source, max(1, len(s[source])))
 	e.Append(`</trt:GetVideoSourceConfigurationResponse>`)
 	return e.Bytes()
 }
 
-func appendVideoSourceConfiguration(e *Envelope, tag, name string) {
-	// go2rtc name = ONVIF VideoSourceConfiguration token
-	escaped := escapeXML(name)
-	e.Appendf(`<tt:%s token="%s" fixed="true">
+func appendVideoSourceConfiguration(e *Envelope, tag, source string, useCount int) {
+	escaped := escapeXML(source)
+	e.Appendf(`<%s token="%s">
 	<tt:Name>VSC</tt:Name>
+	<tt:UseCount>%d</tt:UseCount>
 	<tt:SourceToken>%s</tt:SourceToken>
 	<tt:Bounds x="0" y="0" width="1920" height="1080"></tt:Bounds>
-</tt:%s>`, tag, escaped, escaped, tag)
+</%s>`, tag, escaped, useCount, escaped, tag)
 }
 
 func GetVideoEncoderConfigurationsResponse() []byte {

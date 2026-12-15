@@ -19,7 +19,7 @@ import (
 )
 
 func startDevices(cfg onvif.ServerConfig, defaults onvif.DeviceIdentification, auth *onvif.Auth, tlsListen string) error {
-	if err := cfg.ValidateDevices(func(name string) bool { return streams.Get(name) != nil },
+	if err := cfg.ValidateDevices(func(name string) bool { return len(streams.GetChannels(name)) != 0 },
 		":"+rtsp.Port, ":"+strconv.Itoa(api.Port), tlsListen); err != nil {
 		return err
 	}
@@ -98,39 +98,51 @@ func requestHostname(r *http.Request) string {
 	return strings.Trim(r.Host, "[]")
 }
 
-func (s deviceService) profileNames() []string {
-	if s.channel == "" {
-		return streams.GetAllNames()
-	}
-	if streams.Get(s.channel) == nil {
-		return nil
-	}
-	return []string{s.channel}
+func (s deviceService) mediaSources() onvif.VideoSources {
+	return streams.GetChannels(s.channel)
 }
 
-func (s deviceService) profileResponse(w http.ResponseWriter, body []byte, tag string, response func(string) []byte) []byte {
+func (s deviceService) mediaToken(w http.ResponseWriter, body []byte, tag string, sources onvif.VideoSources) (token, source string, ok bool) {
+	var tokens []string
 	if s.channel == "" {
-		return response(html.UnescapeString(onvif.FindTagValue(body, tag)))
+		token = html.UnescapeString(onvif.FindTagValue(body, tag))
+	} else {
+		var request struct {
+			Body struct {
+				Operation struct {
+					Profiles       []string `xml:"ProfileToken"`
+					Configurations []string `xml:"ConfigurationToken"`
+				} `xml:",any"`
+			}
+		}
+		if err := xml.Unmarshal(body, &request); err != nil {
+			http.Error(w, "malformed request body", http.StatusBadRequest)
+			return "", "", false
+		}
+		tokens = request.Body.Operation.Profiles
+		if tag == "ConfigurationToken" {
+			tokens = request.Body.Operation.Configurations
+		}
+		if len(tokens) != 1 {
+			http.Error(w, "unknown "+tag, http.StatusBadRequest)
+			return "", "", false
+		}
+		token = tokens[0]
 	}
-	var request struct {
-		Body struct {
-			Operation struct {
-				Profiles       []string `xml:"ProfileToken"`
-				Configurations []string `xml:"ConfigurationToken"`
-			} `xml:",any"`
+	if tag == "ConfigurationToken" {
+		if _, ok := sources[token]; ok {
+			return token, token, true
+		}
+	} else {
+		for source, profiles := range sources {
+			if slices.Contains(profiles, token) {
+				return token, source, true
+			}
 		}
 	}
-	if err := xml.Unmarshal(body, &request); err != nil {
-		http.Error(w, "malformed request body", http.StatusBadRequest)
-		return nil
+	if s.channel == "" {
+		return token, token, true
 	}
-	tokens := request.Body.Operation.Profiles
-	if tag == "ConfigurationToken" {
-		tokens = request.Body.Operation.Configurations
-	}
-	if len(tokens) != 1 || tokens[0] != s.channel || streams.Get(s.channel) == nil {
-		http.Error(w, "unknown "+tag, http.StatusBadRequest)
-		return nil
-	}
-	return response(s.channel)
+	http.Error(w, "unknown "+tag, http.StatusBadRequest)
+	return "", "", false
 }

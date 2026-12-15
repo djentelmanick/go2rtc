@@ -1,0 +1,23 @@
+name: go2rtc-onvif
+
+services:
+  gateway:
+    image: "${GO2RTC_IMAGE:-go2rtc-onvif:local}"
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    environment:
+      - GO2RTC_PASSWORD
+    ports:
+      - "${GO2RTC_BIND_ADDRESS:-127.0.0.1}:${GO2RTC_API_PORT:-1984}:${GO2RTC_API_PORT:-1984}"
+      - "${GO2RTC_BIND_ADDRESS:-127.0.0.1}:${GO2RTC_RTSP_PORT:-8554}:${GO2RTC_RTSP_PORT:-8554}"
+      # Для каждого устройства публикуется тот же порт, что указан в listen.
+      # - "${GO2RTC_BIND_ADDRESS:-127.0.0.1}:20001:20001"
+      # - "${GO2RTC_BIND_ADDRESS:-127.0.0.1}:20002:20002"
+    volumes:
+      - type: bind
+        source: "${GO2RTC_CONFIG:?Set GO2RTC_CONFIG to the gateway YAML file}"
+        target: /config/go2rtc.yaml
+        bind:
+          create_host_path: false

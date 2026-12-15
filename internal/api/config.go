@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/AlexxIT/go2rtc/internal/app"
+	streamsconfig "github.com/AlexxIT/go2rtc/internal/streams/config"
 	"github.com/AlexxIT/go2rtc/pkg/onvif"
 	"go.yaml.in/yaml/v3"
 )
@@ -96,9 +97,13 @@ func validateConfig(data []byte) error {
 		return err
 	}
 	var cfg struct {
-		ONVIF onvif.ServerConfig `yaml:"onvif"`
+		ONVIF   onvif.ServerConfig `yaml:"onvif"`
+		Streams map[string]any     `yaml:"streams"`
 	}
-	if err = doc.Decode(&cfg); err != nil || len(cfg.ONVIF.Devices) == 0 {
+	if err = doc.Decode(&cfg); err != nil {
+		return err
+	}
+	if _, _, err = streamsconfig.Expand(cfg.Streams); err != nil || len(cfg.ONVIF.Devices) == 0 {
 		return err
 	}
 	var endpoints struct {
@@ -109,7 +114,6 @@ func validateConfig(data []byte) error {
 		RTSP struct {
 			Listen string `yaml:"listen"`
 		} `yaml:"rtsp"`
-		Streams map[string]yaml.Node `yaml:"streams"`
 	}
 	endpoints.API.Listen = ":1984"
 	endpoints.RTSP.Listen = ":8554"
@@ -117,7 +121,7 @@ func validateConfig(data []byte) error {
 		return err
 	}
 	return cfg.ONVIF.ValidateDevices(func(name string) bool {
-		_, ok := endpoints.Streams[name]
+		_, ok := cfg.Streams[name]
 		return ok
 	}, endpoints.RTSP.Listen, endpoints.API.Listen, endpoints.API.TLSListen)
 }

@@ -5,7 +5,11 @@ PLATFORM_TARGETS := \
 	build_darwin_amd64 build_darwin_arm64 \
 	build_freebsd_amd64 build_freebsd_arm64 build_freebsd_riscv64
 
+GO2RTC_CONFIG ?= ./go2rtc.yaml
+export GO2RTC_CONFIG
+
 .PHONY: build build_all build_release run test vet update test_race_windows $(PLATFORM_TARGETS)
+.PHONY: onvif_gateway onvif_gateway_stop
 .PHONY: npm_install website_dev website_build website_preview www_lint www_lint_fix www_test
 .NOTPARALLEL: build_all build_release
 
@@ -14,6 +18,15 @@ build:
 
 run:
 	go run .
+
+onvif_gateway:
+	@if [ "$$GO2RTC_CONFIG" = ./go2rtc.yaml ] && [ ! -e "$$GO2RTC_CONFIG" ]; then \
+		(umask 077; set -C; cat docker/onvif-gateway.example.yaml > "$$GO2RTC_CONFIG"); \
+	fi
+	docker compose --project-directory . -f docker/compose.onvif.yaml up -d --build --force-recreate gateway
+
+onvif_gateway_stop:
+	docker compose --project-directory . -f docker/compose.onvif.yaml stop gateway
 
 test:
 	go test ./... -timeout 15s

@@ -179,27 +179,39 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case onvif.MediaGetVideoSources:
-		b = onvif.GetVideoSourcesResponse(s.profileNames())
+		b = s.mediaSources().SourcesResponse()
 
 	case onvif.MediaGetProfiles:
 		// important for Hass: H264 codec, width, height
-		b = onvif.GetProfilesResponse(s.profileNames())
+		b = s.mediaSources().ProfilesResponse()
 
 	case onvif.MediaGetProfile:
-		b = s.profileResponse(w, b, "ProfileToken", onvif.GetProfileResponse)
+		sources := s.mediaSources()
+		token, source, ok := s.mediaToken(w, b, "ProfileToken", sources)
+		if !ok {
+			return
+		}
+		b = sources.ProfileResponse(token, source)
 
 	case onvif.MediaGetVideoSourceConfigurations:
 		// important for Happytime Onvif Client
-		b = onvif.GetVideoSourceConfigurationsResponse(s.profileNames())
+		b = s.mediaSources().ConfigurationsResponse()
 
 	case onvif.MediaGetVideoSourceConfiguration:
-		b = s.profileResponse(w, b, "ConfigurationToken", onvif.GetVideoSourceConfigurationResponse)
+		sources := s.mediaSources()
+		_, source, ok := s.mediaToken(w, b, "ConfigurationToken", sources)
+		if !ok {
+			return
+		}
+		b = sources.ConfigurationResponse(source)
 
 	case onvif.MediaGetStreamUri:
-		b = s.profileResponse(w, b, "ProfileToken", func(token string) []byte {
-			uri := "rtsp://" + net.JoinHostPort(requestHostname(r), rtsp.Port) + "/" + url.PathEscape(token)
-			return onvif.GetStreamUriResponse(uri)
-		})
+		token, _, ok := s.mediaToken(w, b, "ProfileToken", s.mediaSources())
+		if !ok {
+			return
+		}
+		uri := "rtsp://" + net.JoinHostPort(requestHostname(r), rtsp.Port) + "/" + url.PathEscape(token)
+		b = onvif.GetStreamUriResponse(uri)
 
 	case onvif.MediaGetSnapshotUri:
 		if s.channel != "" {
@@ -216,9 +228,6 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if b == nil {
-		return
-	}
 	log.Trace().Msgf("[onvif] server response:\n%s", b)
 
 	w.Header().Set("Content-Type", "application/soap+xml; charset=utf-8")

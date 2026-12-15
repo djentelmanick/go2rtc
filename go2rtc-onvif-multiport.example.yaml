@@ -1,14 +1,21 @@
 api:
+  # WebUI и глобальный ONVIF по пути /onvif/device_service.
   listen: ":1984"
 
 rtsp:
+  # Все профили отдаются через один RTSP-порт.
   listen: ":8554"
   username: admin
   # Задайте GO2RTC_PASSWORD в окружении go2rtc перед запуском.
   password: "${GO2RTC_PASSWORD}"
 
+# Для Main Stream и Sub-Stream в m.sphere Live View задайте профили main и sub.
+# При одном профиле оба режима показывают один поток. Остальные профили доступны по ONVIF.
 streams:
-  entrance: rtsp://192.0.2.21/stream1
+  entrance:
+    profiles:
+      main: rtsp://192.0.2.21/stream1
+      sub: rtsp://192.0.2.21/stream2
   parking: rtsp://192.0.2.22/stream1
 
 onvif:
@@ -29,7 +36,7 @@ onvif:
   devices:
     entrance:
       listen: ":20001"
-      # Для первой версии указываем ровно одно имя из streams.
+      # m.sphere поддерживает один видеоканал на ONVIF-устройство.
       channels: [entrance]
       # Пропущенные поля берутся из встроенных значений go2rtc.
       use_global_identification: false
@@ -40,7 +47,6 @@ onvif:
         model: iDS-2CD7A26G0/P-IZHS
         hardware_id: "88"
         firmware_version: V5.8.60
-        # В ONVIF передаётся как SerialNumber, в ODM отображается как Device ID.
         serial_number: gateway-entrance
         onvif_version: "20.06"
 

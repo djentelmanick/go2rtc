@@ -3,11 +3,13 @@ package streams
 import (
 	"errors"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/AlexxIT/go2rtc/internal/api"
 	"github.com/AlexxIT/go2rtc/internal/app"
+	streamsconfig "github.com/AlexxIT/go2rtc/internal/streams/config"
 	"github.com/rs/zerolog"
 )
 
@@ -22,7 +24,12 @@ func Init() {
 
 	log = app.GetLogger("streams")
 
-	for name, item := range cfg.Streams {
+	sources, owners, err := streamsconfig.Expand(cfg.Streams)
+	if err != nil {
+		log.Error().Err(err).Msg("[streams] profiles")
+	}
+	profileOwners = owners
+	for name, item := range sources {
 		streams[name] = NewStream(item)
 	}
 
@@ -51,16 +58,9 @@ func Init() {
 }
 
 func New(name string, sources ...string) (*Stream, error) {
-	for _, source := range sources {
-		if !HasProducer(source) {
-			return nil, errors.New("streams: source not supported")
-		}
-
-		if err := Validate(source); err != nil {
-			return nil, err
-		}
+	if err := validateSources(sources); err != nil {
+		return nil, err
 	}
-
 	stream := NewStream(sources)
 
 	streamsMu.Lock()
@@ -68,6 +68,19 @@ func New(name string, sources ...string) (*Stream, error) {
 	streamsMu.Unlock()
 
 	return stream, nil
+}
+
+func validateSources(sources []string) error {
+	for _, source := range sources {
+		if !HasProducer(source) {
+			return errors.New("streams: source not supported")
+		}
+
+		if err := Validate(source); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func Patch(name string, source string) (*Stream, error) {
@@ -141,6 +154,7 @@ var log zerolog.Logger
 // streams map
 
 var streams = map[string]*Stream{}
+var profileOwners map[string]string
 var streamsMu sync.Mutex
 
 func Get(name string) *Stream {
@@ -152,7 +166,48 @@ func Get(name string) *Stream {
 func Delete(name string) {
 	streamsMu.Lock()
 	defer streamsMu.Unlock()
+	deleteStreamLocked(name)
+}
+
+func deleteStreamLocked(name string) {
 	delete(streams, name)
+	if profileOwners[name] == name && name != "" {
+		for profile, owner := range profileOwners {
+			if owner == name {
+				delete(streams, profile)
+				delete(profileOwners, profile)
+			}
+		}
+	} else {
+		delete(profileOwners, name)
+	}
+}
+
+func GetChannels(channel string) map[string][]string {
+	streamsMu.Lock()
+	defer streamsMu.Unlock()
+
+	channels := make(map[string][]string)
+	if channel != "" {
+		if streams[channel] != nil && (profileOwners[channel] == "" || profileOwners[channel] == channel) {
+			channels[channel] = []string{channel}
+		}
+	} else {
+		for name := range streams {
+			if owner := profileOwners[name]; owner == "" || owner == name {
+				channels[name] = []string{name}
+			}
+		}
+	}
+	for name, owner := range profileOwners {
+		if name != owner && streams[name] != nil && channels[owner] != nil {
+			channels[owner] = append(channels[owner], name)
+		}
+	}
+	for _, profiles := range channels {
+		slices.Sort(profiles[1:])
+	}
+	return channels
 }
 
 func GetAllNames() []string {
