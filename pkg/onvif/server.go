@@ -169,8 +169,9 @@ func GetProfileResponse(name string) []byte {
 
 func appendProfile(e *Envelope, tag, name string) {
 	// go2rtc name = ONVIF Profile Name = ONVIF Profile token
-	e.Appendf(`<trt:%s token="%s" fixed="true">`, tag, name)
-	e.Appendf(`<tt:Name>%s</tt:Name>`, name)
+	escaped := escapeXML(name)
+	e.Appendf(`<trt:%s token="%s" fixed="true">`, tag, escaped)
+	e.Appendf(`<tt:Name>%s</tt:Name>`, escaped)
 	appendVideoSourceConfiguration(e, "VideoSourceConfiguration", name)
 	appendVideoEncoderConfiguration(e, "VideoEncoderConfiguration")
 	e.Appendf(`</trt:%s>`, tag)
@@ -184,7 +185,7 @@ func GetVideoSourcesResponse(names []string) []byte {
 		e.Appendf(`<trt:VideoSources token="%s">
 	<tt:Framerate>30.000000</tt:Framerate>
 	<tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution>
-</trt:VideoSources>`, name)
+</trt:VideoSources>`, escapeXML(name))
 	}
 	e.Append(`</trt:GetVideoSourcesResponse>`)
 	return e.Bytes()
@@ -210,11 +211,12 @@ func GetVideoSourceConfigurationResponse(name string) []byte {
 
 func appendVideoSourceConfiguration(e *Envelope, tag, name string) {
 	// go2rtc name = ONVIF VideoSourceConfiguration token
+	escaped := escapeXML(name)
 	e.Appendf(`<tt:%s token="%s" fixed="true">
 	<tt:Name>VSC</tt:Name>
 	<tt:SourceToken>%s</tt:SourceToken>
 	<tt:Bounds x="0" y="0" width="1920" height="1080"></tt:Bounds>
-</tt:%s>`, tag, name, name, tag)
+</tt:%s>`, tag, escaped, escaped, tag)
 }
 
 func GetVideoEncoderConfigurationsResponse() []byte {
@@ -249,7 +251,7 @@ func appendVideoEncoderConfiguration(e *Envelope, tag string) {
 
 func GetStreamUriResponse(uri string) []byte {
 	e := NewEnvelope()
-	e.Appendf(`<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`, uri)
+	e.Appendf(`<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>%s</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>`, escapeXML(uri))
 	return e.Bytes()
 }
 

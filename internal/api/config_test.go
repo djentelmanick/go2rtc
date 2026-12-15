@@ -29,6 +29,7 @@ func TestConfigRejectsInvalidONVIFWithoutWriting(t *testing.T) {
 				"onvif:\n  onvif_version: 20.06\n",
 				`onvif: {manufacturer: "Camera\x01"}`,
 				`onvif: {manufacturer: !!binary /w==}`,
+				`onvif: {devices: {camera: {listen: ':20001', channels: [missing]}}}`,
 				"onvif: {name: Valid}\n---\nonvif: {name: Other}\n",
 			} {
 				r := httptest.NewRequest(method, "/api/config", strings.NewReader(body))
@@ -39,6 +40,48 @@ func TestConfigRejectsInvalidONVIFWithoutWriting(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, original, string(data))
 			}
+		})
+	}
+}
+
+func TestConfigValidatesONVIFDevices(t *testing.T) {
+	const valid = `streams: {entrance: 'rtsp://camera/live', parking: 'rtsp://other/live'}
+onvif:
+  serial_number: gateway
+  devices:
+    entrance:
+      listen: ':20001'
+      channels: [entrance]
+      identification: {serial_number: gateway-entrance, onvif_version: '20.06'}
+    parking:
+      listen: ':20002'
+      channels: [parking]
+      use_global_identification: false
+      identification: {serial_number: gateway-parking}
+`
+	require.NoError(t, validateConfig([]byte(valid)))
+	for _, listen := range []string{`""`, `":0"`} {
+		config := "rtsp: {listen: " + listen + "}\n" + valid
+		require.ErrorContains(t, validateConfig([]byte(config)), "require rtsp.listen")
+	}
+	for _, test := range []struct{ old, replacement, message string }{
+		{":20002", "127.0.0.1:20001", "port 20001 already used"},
+		{":20002", ":1984", "port 1984 already used"},
+		{":20002", ":8554", "port 8554 already used"},
+		{":20002", ":65536", "port from 1 to 65535"},
+		{"[parking]", "[]", "exactly one"},
+		{"[parking]", "[entrance, parking]", "exactly one"},
+		{"[parking]", "[missing]", `stream "missing" not found`},
+		{"gateway-parking", "gateway-entrance", "serial_number already used"},
+		{"gateway-parking", "gateway", "serial_number already used"},
+		{"gateway-parking", "'   '", "serial_number must not contain only whitespace"},
+		{"use_global_identification: false", "use_global_identification: 'false'", "must be a boolean"},
+		{"serial_number: gateway-parking", "device_id: gateway-parking", `unknown identification field "device_id"`},
+		{"serial_number: gateway-parking", "ip: '192.0.2.21'", "unknown identification field"},
+	} {
+		t.Run(test.old+"="+test.replacement, func(t *testing.T) {
+			data := strings.Replace(valid, test.old, test.replacement, 1)
+			require.ErrorContains(t, validateConfig([]byte(data)), test.message)
 		})
 	}
 }

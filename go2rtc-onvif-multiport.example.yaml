@@ -1,0 +1,58 @@
+api:
+  listen: ":1984"
+
+rtsp:
+  listen: ":8554"
+  username: admin
+  # Задайте GO2RTC_PASSWORD в окружении go2rtc перед запуском.
+  password: "${GO2RTC_PASSWORD}"
+
+streams:
+  entrance: rtsp://192.0.2.21/stream1
+  parking: rtsp://192.0.2.22/stream1
+
+onvif:
+  # Идентификация общего устройства на HTTP-порту api.listen.
+  name: go2rtc Gateway
+  location: ""
+  manufacturer: go2rtc
+  model: go2rtc
+  hardware_id: "1.00"
+  # firmware_version: "1.0" # По умолчанию версия запущенного go2rtc.
+  serial_number: gateway
+  onvif_version: "20.06"
+
+  # На каждом порту путь один и тот же: /onvif/device_service.
+  # GetNetworkInterfaces возвращает IP и MAC интерфейса go2rtc, принявшего запрос.
+  # В m.sphere задаются адрес шлюза и порт устройства из listen.
+  # URI сервисов учитывают адрес подключения, а GetStreamUri — порт rtsp.listen.
+  devices:
+    entrance:
+      listen: ":20001"
+      # Для первой версии указываем ровно одно имя из streams.
+      channels: [entrance]
+      # Пропущенные поля берутся из встроенных значений go2rtc.
+      use_global_identification: false
+      identification:
+        name: Entrance
+        location: Main entrance
+        manufacturer: HIKVISION
+        model: iDS-2CD7A26G0/P-IZHS
+        hardware_id: "88"
+        firmware_version: V5.8.60
+        # В ONVIF передаётся как SerialNumber, в ODM отображается как Device ID.
+        serial_number: gateway-entrance
+        onvif_version: "20.06"
+
+    parking:
+      listen: ":20002"
+      channels: [parking]
+      # По умолчанию true. Незаданные поля берутся из onvif.
+      # Для name и serial_number действуют собственные значения по умолчанию.
+      use_global_identification: true
+      identification:
+        # Без name используется ключ устройства, здесь parking.
+        name: Parking
+        location: Underground parking
+        # Без serial_number используется адрес ONVIF-устройства в формате host:port.
+        serial_number: gateway-parking

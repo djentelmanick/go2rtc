@@ -17,6 +17,12 @@
         }
       ]
     },
+    "onvif_version": {
+      "description": "Advertised ONVIF version as a quoted major.minor value",
+      "type": "string",
+      "pattern": "^(?:[1-9]|1[0-5])\\.[0-9]{1,2}$|^(?:1[6-9]|[2-9][0-9]|[1-9][0-9]{2,})\\.(?:0[1-9]|1[0-2])$",
+      "examples": ["20.06"]
+    },
     "log_level": {
       "type": "string",
       "enum": [
@@ -578,10 +584,53 @@
           "examples": ["iDS-2CD7A26G0/P-IZHS20221105AAWRK82816632"]
         },
         "onvif_version": {
-          "description": "Advertised ONVIF version as a quoted major.minor value",
-          "type": "string",
-          "pattern": "^(?:[1-9]|1[0-5])\\.[0-9]{1,2}$|^(?:1[6-9]|[2-9][0-9]|[1-9][0-9]{2,})\\.(?:0[1-9]|1[0-2])$",
-          "examples": ["20.06"]
+          "$ref": "#/definitions/onvif_version"
+        },
+        "devices": {
+          "description": "Virtual ONVIF devices on separate HTTP ports",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["listen", "channels"],
+            "additionalProperties": false,
+            "properties": {
+              "listen": {
+                "description": "Unique TCP address for the device and media services",
+                "type": "string",
+                "pattern": ":[0-9]+$",
+                "examples": [":20001"]
+              },
+              "channels": {
+                "description": "Names from streams. Each device currently accepts exactly one channel.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1,
+                "items": {"type": "string", "minLength": 1}
+              },
+              "use_global_identification": {
+                "description": "Use global ONVIF identification for omitted fields, except name and serial_number",
+                "type": "boolean",
+                "default": true
+              },
+              "identification": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {"type": "string", "description": "Device name. Defaults to the device key."},
+                  "location": {"type": "string"},
+                  "manufacturer": {"type": "string"},
+                  "model": {"type": "string"},
+                  "hardware_id": {"type": "string"},
+                  "firmware_version": {"type": "string"},
+                  "serial_number": {"type": "string", "description": "Device ID field in ONVIF Device Manager. Defaults to the device host and port."},
+                  "onvif_version": {"$ref": "#/definitions/onvif_version"}
+                }
+              }
+            }
+          }
         }
       }
     },

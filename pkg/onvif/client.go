@@ -13,6 +13,7 @@ import (
 )
 
 const PathDevice = "/onvif/device_service"
+const PathMedia = "/onvif/media_service"
 
 type Client struct {
 	url *url.URL
@@ -39,7 +40,7 @@ func NewClient(rawURL string) (*Client, error) {
 	}
 
 	s := FindTagValue(b, "Media.+?XAddr")
-	client.mediaURL = baseURL + GetPath(s, "/onvif/media_service")
+	client.mediaURL = baseURL + GetPath(s, PathMedia)
 
 	s = FindTagValue(b, "Imaging.+?XAddr")
 	client.imaginURL = baseURL + GetPath(s, "/onvif/imaging_service")
@@ -108,7 +109,7 @@ func (c *Client) GetProfilesTokens() ([]string, error) {
 
 	re := regexp.MustCompile(`Profiles.+?token="([^"]+)`)
 	for _, s := range re.FindAllStringSubmatch(string(b), 10) {
-		tokens = append(tokens, s[1])
+		tokens = append(tokens, html.UnescapeString(s[1]))
 	}
 
 	return tokens, nil
@@ -124,13 +125,13 @@ func (c *Client) HasSnapshots() bool {
 
 func (c *Client) GetProfile(token string) ([]byte, error) {
 	return c.Request(
-		c.mediaURL, `<trt:GetProfile><trt:ProfileToken>`+token+`</trt:ProfileToken></trt:GetProfile>`,
+		c.mediaURL, `<trt:GetProfile><trt:ProfileToken>`+escapeXML(token)+`</trt:ProfileToken></trt:GetProfile>`,
 	)
 }
 
 func (c *Client) GetVideoSourceConfiguration(token string) ([]byte, error) {
 	return c.Request(c.mediaURL, `<trt:GetVideoSourceConfiguration>
-	<trt:ConfigurationToken>`+token+`</trt:ConfigurationToken>
+	<trt:ConfigurationToken>`+escapeXML(token)+`</trt:ConfigurationToken>
 </trt:GetVideoSourceConfiguration>`)
 }
 
@@ -140,13 +141,13 @@ func (c *Client) GetStreamUri(token string) ([]byte, error) {
 		<tt:Stream>RTP-Unicast</tt:Stream>
 		<tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport>
 	</trt:StreamSetup>
-	<trt:ProfileToken>`+token+`</trt:ProfileToken>
+	<trt:ProfileToken>`+escapeXML(token)+`</trt:ProfileToken>
 </trt:GetStreamUri>`)
 }
 
 func (c *Client) GetSnapshotUri(token string) ([]byte, error) {
 	return c.Request(
-		c.imaginURL, `<trt:GetSnapshotUri><trt:ProfileToken>`+token+`</trt:ProfileToken></trt:GetSnapshotUri>`,
+		c.imaginURL, `<trt:GetSnapshotUri><trt:ProfileToken>`+escapeXML(token)+`</trt:ProfileToken></trt:GetSnapshotUri>`,
 	)
 }
 

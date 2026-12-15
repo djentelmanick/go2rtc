@@ -96,9 +96,30 @@ func validateConfig(data []byte) error {
 		return err
 	}
 	var cfg struct {
-		ONVIF onvif.DeviceIdentification `yaml:"onvif"`
+		ONVIF onvif.ServerConfig `yaml:"onvif"`
 	}
-	return doc.Decode(&cfg)
+	if err = doc.Decode(&cfg); err != nil || len(cfg.ONVIF.Devices) == 0 {
+		return err
+	}
+	var endpoints struct {
+		API struct {
+			Listen    string `yaml:"listen"`
+			TLSListen string `yaml:"tls_listen"`
+		} `yaml:"api"`
+		RTSP struct {
+			Listen string `yaml:"listen"`
+		} `yaml:"rtsp"`
+		Streams map[string]yaml.Node `yaml:"streams"`
+	}
+	endpoints.API.Listen = ":1984"
+	endpoints.RTSP.Listen = ":8554"
+	if err = doc.Decode(&endpoints); err != nil {
+		return err
+	}
+	return cfg.ONVIF.ValidateDevices(func(name string) bool {
+		_, ok := endpoints.Streams[name]
+		return ok
+	}, endpoints.RTSP.Listen, endpoints.API.Listen, endpoints.API.TLSListen)
 }
 
 func mergeYAML(file1 string, yaml2 []byte) ([]byte, error) {

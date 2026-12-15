@@ -49,6 +49,35 @@ The default name and model are `go2rtc`, the default location is `github`, and t
 
 The ONVIF service URI uses the request host, port and scheme. The IP and MAC address come from the local network interface that received the connection, when available. With a reverse proxy or Docker bridge, the reported interface belongs to go2rtc's own network environment.
 
+### Devices on separate ports
+
+Use `onvif.devices` to expose several ONVIF devices from one go2rtc instance. Each device has its own HTTP port and advertises one video source and one profile. Video uses the shared `rtsp.listen` port.
+
+1. Copy the [multiport YAML example](../../go2rtc-onvif-multiport.example.yaml) to `go2rtc.yaml` and replace the example sources in `streams`. Set `GO2RTC_PASSWORD` in the go2rtc process environment before starting the example.
+2. Give each device a unique `listen` port, one stream name in `channels`, and its own `identification`. Set a unique `serial_number` to keep the device identity stable when its address changes.
+3. Start go2rtc or use **Save & Restart** in the config editor. The listeners are opened at startup. If one device port cannot be opened, go2rtc logs the error and closes the other listeners in that group.
+4. Add each device to the ONVIF client using the go2rtc host and the device's port. For the example on the same machine, use `http://127.0.0.1:20001/onvif/device_service` for Entrance and `http://127.0.0.1:20002/onvif/device_service` for Parking. In a form that takes address and port separately, choose ONVIF and enter `127.0.0.1` and the corresponding port. In m.sphere, assign the imported channels to an area before opening Live View.
+
+For Docker, use a go2rtc image built with this feature and publish the device ports and the RTSP port. Keep the host and container port numbers the same so the advertised service and stream URLs work. For a client on the Docker host, publish on loopback:
+
+```yaml
+volumes:
+  - ./go2rtc.yaml:/config/go2rtc.yaml
+environment:
+  GO2RTC_PASSWORD: "${GO2RTC_PASSWORD:?Set GO2RTC_PASSWORD}"
+ports:
+  - "127.0.0.1:1984:1984" # WebUI and the default ONVIF endpoint
+  - "127.0.0.1:8554:8554" # Shared RTSP server
+  - "127.0.0.1:20001:20001" # Entrance
+  - "127.0.0.1:20002:20002" # Parking
+```
+
+After changing the published ports in Compose, recreate the container. To swap devices between two published ports, edit both `listen` values and restart go2rtc.
+
+With `use_global_identification: true` (the default), each device inherits global identification except for `name` and `serial_number`. The fallback name is the device key and the fallback serial number is the ONVIF host and port. Set `use_global_identification: false` to start from go2rtc's built-in identification defaults. The regular endpoint on `api.listen` continues to serve the global identification and all streams.
+
+Use RTSP credentials to protect streams. ONVIF takes its SOAP credentials from `rtsp`, with `api` credentials as a fallback for SOAP only. Device ports scope the ONVIF catalog. The shared RTSP server uses the same credentials for all streams and skips authentication for loopback peers. Configure `api` credentials separately to protect the WebUI. Set `api.local_auth: true` to require them for local requests as well. Keep these listeners on a trusted network.
+
 ## Tested clients
 
 Go2rtc works as ONVIF server:

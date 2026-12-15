@@ -45,12 +45,16 @@ func (d *DeviceIdentification) UnmarshalYAML(node *yaml.Node) error {
 		{"firmware_version", next.FirmwareVersion},
 		{"serial_number", next.SerialNumber},
 	} {
-		if !utf8.ValidString(field.value) || strings.ContainsFunc(field.value, invalidXMLChar) {
+		if !validIdentificationText(field.value) {
 			return fmt.Errorf("onvif.%s contains an invalid XML character", field.key)
 		}
 	}
 	*d = DeviceIdentification(next)
 	return nil
+}
+
+func validIdentificationText(value string) bool {
+	return utf8.ValidString(value) && !strings.ContainsFunc(value, invalidXMLChar)
 }
 
 func invalidXMLChar(r rune) bool {
