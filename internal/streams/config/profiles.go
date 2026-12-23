@@ -56,9 +56,8 @@ func expandGroup(channel string, value any, entry, streams map[string]any, owner
 		if !validSource(source) {
 			return nil, fmt.Errorf("%s must be a non-empty source or list of sources", profile)
 		}
-		name := channel
+		name := StreamName(channel, profile)
 		if profile != "main" {
-			name += "_" + profile
 			if _, ok := streams[name]; ok || owners[name] != "" {
 				return nil, fmt.Errorf("generated stream %q already exists", name)
 			}
@@ -66,6 +65,13 @@ func expandGroup(channel string, value any, entry, streams map[string]any, owner
 		group[name] = source
 	}
 	return group, nil
+}
+
+func StreamName(channel, profile string) string {
+	if profile == "main" {
+		return channel
+	}
+	return channel + "_" + profile
 }
 
 func validSource(value any) bool {

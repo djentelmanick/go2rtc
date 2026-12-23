@@ -9,6 +9,11 @@ rtsp:
   # username: admin
   # password: "admin"
 
+# Включите этот шаблон вместе с примером streams, если подпоток создаёт FFmpeg.
+# ffmpeg:
+#   # Video Security должен получить параметры H.264 вместе с ближайшим ключевым кадром.
+#   h264_baseline: "-c:v libx264 -r:v 20 -g 20 -profile:v baseline -level:v 3.1 -preset:v superfast -tune:v zerolatency -pix_fmt:v yuv420p -threads:v 1 -x264-params repeat-headers=1"
+
 # Замените примеры RTSP-адресов на адреса своих камер.
 # Для Main Stream и Sub-Stream в m.sphere Live View задайте профили main и sub.
 # При одном профиле оба режима показывают один поток. Остальные профили доступны по ONVIF.
@@ -16,7 +21,10 @@ rtsp:
 #   entrance:
 #     profiles:
 #       main: rtsp://192.0.2.21/stream1
-#       sub: rtsp://192.0.2.21/stream2
+#       # Из профиля main можно создать подпоток с меньшим разрешением.
+#       # FFmpeg перекодирует видео и расходует ресурсы процессора шлюза.
+#       # Если устройство отдаёт второй поток, в sub можно указать его RTSP-адрес.
+#       sub: "ffmpeg:entrance#video=h264_baseline#width=320#height=-2#audio=copy"
 #   parking: rtsp://192.0.2.22/stream1
 
 onvif:

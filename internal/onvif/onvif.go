@@ -206,11 +206,11 @@ func (s deviceService) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		b = sources.ConfigurationResponse(source)
 
 	case onvif.MediaGetStreamUri:
-		token, _, ok := s.mediaToken(w, b, "ProfileToken", s.mediaSources())
+		token, source, ok := s.mediaToken(w, b, "ProfileToken", s.mediaSources())
 		if !ok {
 			return
 		}
-		uri := "rtsp://" + net.JoinHostPort(requestHostname(r), rtsp.Port) + "/" + url.PathEscape(token)
+		uri := "rtsp://" + net.JoinHostPort(requestHostname(r), rtsp.Port) + streams.RTSPPath(source, token)
 		b = onvif.GetStreamUriResponse(uri)
 
 	case onvif.MediaGetSnapshotUri:

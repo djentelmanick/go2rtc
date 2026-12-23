@@ -49,36 +49,13 @@ The default name and model are `go2rtc`, the default location is `github`, and t
 
 The ONVIF service URI uses the request host, port and scheme. The IP and MAC address come from the local network interface that received the connection, when available. With a reverse proxy or Docker bridge, the reported interface belongs to go2rtc's own network environment.
 
-### Devices on separate ports
+### Run the gateway with Make
 
-Use `onvif.devices` to expose several ONVIF devices from one go2rtc instance. Each device has its own HTTP port and advertises one video source with all profiles of the selected channel. Video uses the shared `rtsp.listen` port.
+Run `make onvif_gateway` from the repository root. If `go2rtc.yaml` is missing, Make creates it from the [Docker template](../../docker/onvif-gateway.example.yaml). The template includes commented examples for streams, individual ONVIF devices and an FFmpeg-generated sub-stream.
 
-`GetSnapshotUri` returns a JPEG URL on the device's HTTP port. If the gateway has credentials, the client uses those same credentials for HTTP Basic authentication when downloading the JPEG. Keep device ports on a trusted network or use TLS at the network edge. The snapshot URL accepts only profiles of that device.
-
-1. Copy the [multiport YAML example](../../go2rtc-onvif-multiport.example.yaml) to `go2rtc.yaml` and replace the example sources in `streams`. Set `GO2RTC_PASSWORD` in the go2rtc process environment before starting the example.
-2. Give each device a unique `listen` port, one stream name in `channels`, and its own `identification`. Set a unique `serial_number` to keep the device identity stable when its address changes.
-3. Start go2rtc or use **Save & Restart** in the config editor. The listeners are opened at startup. If one device port cannot be opened, go2rtc logs the error and closes the other listeners in that group.
-4. Add each device to the ONVIF client using the go2rtc host and the device's port. For the example on the same machine, use `http://127.0.0.1:20001/onvif/device_service` for Entrance and `http://127.0.0.1:20002/onvif/device_service` for Parking. In a form that takes address and port separately, choose ONVIF and enter `127.0.0.1` and the corresponding port. In m.sphere, assign the imported channels to an area before opening Live View.
-
-For Docker, use a go2rtc image built with this feature and publish the device ports and the RTSP port. Keep the host and container port numbers the same so the advertised service and stream URLs work. For a client on the Docker host, publish on loopback:
-
-```yaml
-volumes:
-  - ./go2rtc.yaml:/config/go2rtc.yaml
-environment:
-  GO2RTC_PASSWORD: "${GO2RTC_PASSWORD:?Set GO2RTC_PASSWORD}"
-ports:
-  - "127.0.0.1:1984:1984" # WebUI and the default ONVIF endpoint
-  - "127.0.0.1:8554:8554" # Shared RTSP server
-  - "127.0.0.1:20001:20001" # Entrance
-  - "127.0.0.1:20002:20002" # Parking
-```
-
-After changing the published ports in Compose, recreate the container. To swap devices between two published ports, edit both `listen` values and restart go2rtc.
-
-#### Run the gateway with Make
-
-Run `make onvif_gateway` from the repository root. On first startup, Make copies the [starter config](../../docker/onvif-gateway.example.yaml) to `go2rtc.yaml` if the file is absent. The starter config enables global ONVIF identification with sample camera settings. The example `streams` and `onvif.devices` entries are commented out. Edit `go2rtc.yaml` to configure the running gateway.
+1. Edit `go2rtc.yaml` to set your camera sources. Give each device under `onvif.devices` a unique HTTP `listen` port and one stream name in `channels`. A unique `serial_number` keeps the device identity stable when its address changes.
+2. Publish each device's HTTP port in [Compose](../../docker/compose.onvif.yaml), using the same port number on the host and in the container. All devices share the RTSP port configured in `rtsp.listen`. Use `GO2RTC_BIND_ADDRESS` to publish the ports on an address accessible to the client.
+3. Run `make onvif_gateway` again to apply the configuration. Add each device to m.sphere at the gateway address and its ONVIF port, for example `20001`. The service path is `/onvif/device_service`. Assign the imported channels to an area before opening Live View.
 
 Each invocation builds `go2rtc-onvif:local` from the current source and recreates the gateway container, so go2rtc reads the updated YAML at startup. To choose another image tag and config file, run:
 
@@ -99,19 +76,17 @@ Run `make onvif_gateway` and enter the configured credentials in the ONVIF clien
 
 Run `make onvif_gateway_stop` to stop the gateway and keep its container, image, and configuration for the next startup. If you started it with a custom `COMPOSE_PROJECT_NAME`, use the same name when stopping it.
 
-The [gateway Compose file](../../docker/compose.onvif.yaml) publishes ports `1984` and `8554` on loopback. Set `GO2RTC_BIND_ADDRESS` to an address accessible to your ONVIF client.
-
-1. To add or change a device port, set `onvif.devices.<device>.listen` in `go2rtc.yaml` and publish that port under `ports` in `docker/compose.onvif.yaml`. Use the same port number on the host and in the container.
-2. To change the API or RTSP port, set the corresponding `listen` in `go2rtc.yaml` and pass the same port through `GO2RTC_API_PORT` or `GO2RTC_RTSP_PORT` when running Make.
-3. Run `make onvif_gateway` again after changing any listener or port mapping. This also applies when swapping devices between two ports that are already published.
+Compose publishes the API and RTSP ports on loopback by default. To change either port, set the corresponding `listen` in `go2rtc.yaml` and pass the same port as `GO2RTC_API_PORT` or `GO2RTC_RTSP_PORT` when running Make. If a device HTTP port cannot be opened, go2rtc logs the error and closes the other listeners in that group.
 
 With `use_global_identification: true` (the default), each device inherits global identification except for `name` and `serial_number`. The fallback name is the device key and the fallback serial number is the ONVIF host and port. Set `use_global_identification: false` to start from go2rtc's built-in identification defaults. The regular endpoint on `api.listen` continues to serve the global identification and all streams.
+
+`GetSnapshotUri` returns a JPEG URL on the device's HTTP port. If the gateway has credentials, the client uses them for HTTP Basic authentication when downloading the JPEG. The snapshot URL accepts profiles of that device.
 
 Use RTSP credentials to protect streams. ONVIF takes its SOAP credentials from `rtsp`, with `api` credentials as a fallback for SOAP only. Device ports scope the ONVIF catalog. The shared RTSP server uses the same credentials for all streams and skips authentication for loopback peers. Configure `api` credentials separately to protect the WebUI. Set `api.local_auth: true` to require them for local requests as well. Keep these listeners on a trusted network.
 
 ### Several profiles for one channel
 
-Define the sources in `streams.<channel>.profiles` and reference the channel in `onvif.devices.<device>.channels`.
+Define the sources in `streams.<channel>.profiles` and reference the channel in `onvif.devices.<device>.channels`. The [Docker template](../../docker/onvif-gateway.example.yaml) includes a sub-stream generated from the main stream with FFmpeg. This example uses two RTSP sources from the camera.
 
 ```yaml
 streams:
@@ -127,7 +102,7 @@ onvif:
       channels: [entrance]
 ```
 
-`main` is required. Each profile accepts a source URL or a list of source URLs. The main profile keeps the channel name. Each additional profile uses `<channel>_<profile>`. Keep those generated names unique across `streams`. With the default RTSP port, the example advertises `rtsp://gateway:8554/entrance` and `rtsp://gateway:8554/entrance_sub` for the two profiles of the same video source. In m.sphere, add the device once using the gateway address and port `20001`.
+`main` is required. Each profile accepts a source URL or a list of source URLs. With the default RTSP port, ONVIF advertises `rtsp://gateway:8554/entrance/main` and `rtsp://gateway:8554/entrance/sub`. A single stream without `profiles` uses its channel name as the RTSP path. The RTSP paths `/entrance` and `/entrance_sub` also work. Keep generated names such as `entrance_sub` unique across `streams`. If a profile path already belongs to a stream with that name, ONVIF uses the profile's generated stream name. In m.sphere, add the device using the gateway address and ONVIF port `20001`.
 
 ## Tested clients
 

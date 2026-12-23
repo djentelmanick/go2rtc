@@ -173,7 +173,7 @@ func tcpHandler(conn *rtsp.Conn) {
 
 			name = conn.URL.Path[1:]
 
-			stream := streams.Get(name)
+			stream := streams.GetRTSPStream(name)
 			if stream == nil {
 				return
 			}

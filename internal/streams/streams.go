@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -161,6 +162,42 @@ func Get(name string) *Stream {
 	streamsMu.Lock()
 	defer streamsMu.Unlock()
 	return streams[name]
+}
+
+func RTSPPath(channel, streamName string) string {
+	streamsMu.Lock()
+	defer streamsMu.Unlock()
+
+	if channel != "" && profileOwners[streamName] == channel {
+		profile := "main"
+		if streamName != channel {
+			profile = strings.TrimPrefix(streamName, channel+"_")
+		}
+		// Существующий RTSP-путь имеет приоритет над производным.
+		if streams[channel+"/"+profile] == nil {
+			return "/" + url.PathEscape(channel) + "/" + profile
+		}
+	}
+	return "/" + url.PathEscape(streamName)
+}
+
+func GetRTSPStream(path string) *Stream {
+	streamsMu.Lock()
+	defer streamsMu.Unlock()
+
+	if stream := streams[path]; stream != nil {
+		return stream
+	}
+	i := strings.LastIndexByte(path, '/')
+	if i < 1 {
+		return nil
+	}
+	channel, profile := path[:i], path[i+1:]
+	streamName := streamsconfig.StreamName(channel, profile)
+	if profileOwners[streamName] == channel {
+		return streams[streamName]
+	}
+	return nil
 }
 
 func GetChannelProfile(channel, profile string) *Stream {

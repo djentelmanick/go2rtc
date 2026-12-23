@@ -20,6 +20,7 @@ func TestStreamProfiles(t *testing.T) {
     profiles:
       main: rtsp://camera/main
       sub: [rtsp://camera/sub]
+      night: rtsp://camera/night
   parking: rtsp://other/live
 `
 	var cfg struct {
@@ -37,10 +38,31 @@ func TestStreamProfiles(t *testing.T) {
 	require.Equal(t, []string{"rtsp://camera/main"}, Get("entrance").Sources())
 	require.Equal(t, []string{"rtsp://camera/sub"}, Get("entrance_sub").Sources())
 	require.Equal(t, map[string][]string{
-		"entrance": {"entrance", "entrance_sub"},
+		"entrance": {"entrance", "entrance_night", "entrance_sub"},
 		"parking":  {"parking"},
 	}, GetChannels(""))
 	require.Empty(t, GetChannels("entrance_sub"))
+
+	require.Equal(t, "/entrance/main", RTSPPath("entrance", "entrance"))
+	require.Equal(t, "/entrance/sub", RTSPPath("entrance", "entrance_sub"))
+	require.Equal(t, "/entrance/night", RTSPPath("entrance", "entrance_night"))
+	require.Equal(t, "/parking", RTSPPath("parking", "parking"))
+	require.Same(t, Get("entrance"), GetRTSPStream("entrance/main"))
+	require.Same(t, Get("entrance_sub"), GetRTSPStream("entrance/sub"))
+	require.Same(t, Get("entrance_night"), GetRTSPStream("entrance/night"))
+	require.Same(t, Get("entrance_sub"), GetRTSPStream("entrance_sub"))
+	require.Same(t, Get("parking"), GetRTSPStream("parking"))
+	require.Nil(t, GetRTSPStream("parking/sub"))
+	require.Nil(t, GetRTSPStream("entrance/other"))
+	require.Nil(t, GetRTSPStream("entrance_sub/main"))
+	require.Nil(t, GetRTSPStream("parking/main"))
+
+	colliding, err := New("entrance/sub")
+	require.NoError(t, err)
+	require.Equal(t, "/entrance_sub", RTSPPath("entrance", "entrance_sub"))
+	require.Same(t, colliding, GetRTSPStream("entrance/sub"))
+	Delete("entrance/sub")
+	require.Equal(t, "/entrance/sub", RTSPPath("entrance", "entrance_sub"))
 
 	previousPath, previousHandlers := app.ConfigPath, maps.Clone(handlers)
 	t.Cleanup(func() { app.ConfigPath, handlers = previousPath, previousHandlers })
@@ -68,5 +90,7 @@ func TestStreamProfiles(t *testing.T) {
 
 	update(http.MethodDelete, "/api/streams?src=entrance", http.StatusOK)
 	require.Nil(t, Get("entrance_sub"))
+	require.Nil(t, GetRTSPStream("entrance/main"))
+	require.Nil(t, GetRTSPStream("entrance/sub"))
 	require.Equal(t, map[string][]string{"parking": {"parking"}}, GetChannels(""))
 }
