@@ -53,9 +53,11 @@ The ONVIF service URI uses the request host, port and scheme. The IP and MAC add
 
 Run `make onvif_gateway` from the repository root. If `go2rtc.yaml` is missing, Make creates it from the [Docker template](../../docker/onvif-gateway.example.yaml). The template includes commented examples for streams, individual ONVIF devices and an FFmpeg-generated sub-stream.
 
+On Windows, start Docker Desktop and double-click [`onvif-gateway.cmd`](../../onvif-gateway.cmd) in the repository root. The launcher creates `go2rtc.yaml` from the same template if needed and starts the gateway with Docker Compose.
+
 1. Edit `go2rtc.yaml` to set your camera sources. Give each device under `onvif.devices` a unique HTTP `listen` port and one stream name in `channels`. A unique `serial_number` keeps the device identity stable when its address changes.
 2. Publish each device's HTTP port in [Compose](../../docker/compose.onvif.yaml), using the same port number on the host and in the container. All devices share the RTSP port configured in `rtsp.listen`. Use `GO2RTC_BIND_ADDRESS` to publish the ports on an address accessible to the client.
-3. Run `make onvif_gateway` again to apply the configuration. Add each device to m.sphere at the gateway address and its ONVIF port, for example `20001`. The service path is `/onvif/device_service`. Assign the imported channels to an area before opening Live View.
+3. Run `make onvif_gateway` or `onvif-gateway.cmd` again to apply the configuration. Add each device to m.sphere at the gateway address and its ONVIF port, for example `20001`. The service path is `/onvif/device_service`. Assign the imported channels to an area before opening Live View.
 
 Each invocation builds `go2rtc-onvif:local` from the current source and recreates the gateway container, so go2rtc reads the updated YAML at startup. To choose another image tag and config file, run:
 
